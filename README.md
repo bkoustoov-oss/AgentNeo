@@ -28,18 +28,18 @@
 
 ### Windows (PowerShell)
 ```powershell
-irm https://raw.githubusercontent.com/Koustoov/AgentNeo/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/bkoustoov-oss/AgentNeo/main/install.ps1 | iex
 ```
 
 ### Linux / macOS
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Koustoov/AgentNeo/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/bkoustoov-oss/AgentNeo/main/install.sh | sh
 agentneo gui --port 8420
 ```
 
 ### From Source (Rust 1.75+)
 ```sh
-git clone https://github.com/Koustoov/AgentNeo.git
+git clone https://github.com/bkoustoov-oss/AgentNeo.git
 cd AgentNeo
 cargo run --release -- gui --port 8420 --open
 ```

@@ -1,4 +1,5 @@
-use crate::types::{ClarifyOption, ReasoningMode};
+use crate::types::{ClarifyOption, GazetteerCandidate, ReasoningMode, RenderMode, TimeWindow};
+use chrono::{Datelike, Duration, Utc};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -13,9 +14,11 @@ pub struct IntentScore {
 pub struct ParsedNeeds {
     pub intent: String,
     pub mode: ReasoningMode,
+    pub render_mode: RenderMode,
     pub entity_filter: Option<String>,
+    pub resolved_column: Option<String>,
     pub target_layer: Option<u8>,
-    pub window_minutes: Option<u64>,
+    pub time_window: Option<TimeWindow>,
     pub limit: usize,
     pub tokens: Vec<String>,
     pub matched_concepts: Vec<String>,
@@ -65,45 +68,230 @@ fn is_protected_literal(tok: &str) -> bool {
     tok.chars().any(|c| c.is_ascii_digit()) || tok.contains('.') || tok.contains(':')
 }
 
+/// Deterministic domain lemmatizer: irregular forms table + suffix rules (-s, -es, -ed, -ing).
+pub fn lemmatize(tok: &str) -> String {
+    match tok {
+        "called" | "calling" | "dialled" | "spoke" => return "call".into(),
+        "anomalies" => return "anomaly".into(),
+        "orders" | "ordered" | "ordering" => return "order".into(),
+        "packets" => return "packet".into(),
+        "towers" => return "tower".into(),
+        "deliveries" | "delivered" => return "delivery".into(),
+        "traces" | "traced" | "tracing" => return "trace".into(),
+        "drops" | "dropped" | "dropping" => return "drop".into(),
+        "failed" | "failing" | "failures" => return "fail".into(),
+        "breaches" | "breached" => return "breach".into(),
+        _ => {}
+    }
+    if tok.len() > 5 && tok.ends_with("ing") {
+        return tok[..tok.len() - 3].to_string();
+    }
+    if tok.len() > 4 && tok.ends_with("ed") {
+        return tok[..tok.len() - 2].to_string();
+    }
+    if tok.len() > 4 && tok.ends_with("es") {
+        return tok[..tok.len() - 2].to_string();
+    }
+    if tok.len() > 3 && tok.ends_with('s') && !tok.ends_with("ss") {
+        return tok[..tok.len() - 1].to_string();
+    }
+    tok.to_string()
+}
+
 pub fn normalize_tokens(question: &str, vocab: &[&str]) -> Vec<String> {
-    let fillers = ["please", "can", "you", "show", "me", "the", "i", "want", "to", "know", "a", "an", "for", "of", "in", "on"];
+    let fillers = [
+        "please", "can", "you", "show", "me", "the", "i", "want", "to", "know", "a", "an",
+        "for", "of", "in", "on", "about",
+    ];
     let cleaned: String = question
         .to_lowercase()
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '.' || c == ':' || c == '-' || c == '_' || c.is_whitespace() { c } else { ' ' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '.' || c == ':' || c == '-' || c == '_' || c.is_whitespace() {
+                c
+            } else {
+                ' '
+            }
+        })
         .collect();
 
     cleaned
         .split_whitespace()
         .filter(|t| !fillers.contains(t))
         .map(|tok| {
-            if is_protected_literal(tok) || tok.len() < 4 || vocab.contains(&tok) {
+            if is_protected_literal(tok) || tok.len() < 4 {
+                return tok.to_string();
+            }
+            let lem = lemmatize(tok);
+            if vocab.contains(&lem.as_str()) {
+                return lem;
+            }
+            if vocab.contains(&tok) {
                 return tok.to_string();
             }
             let mut best: Option<(&str, usize)> = None;
             for &word in vocab {
-                let d = levenshtein(tok, word);
+                let d = levenshtein(&lem, word);
                 if d <= 2 && best.map_or(true, |(_, bd)| d < bd) {
                     best = Some((word, d));
                 }
             }
-            best.map(|(w, _)| w.to_string()).unwrap_or_else(|| tok.to_string())
+            best.map(|(w, _)| w.to_string()).unwrap_or(lem)
         })
         .collect()
+}
+
+/// Deterministic Time Grammar (§2.5 of architecture).
+pub fn parse_time(question: &str) -> Option<TimeWindow> {
+    let q = question.to_lowercase();
+    let now = Utc::now();
+
+    let between_re = Regex::new(r"between\s+([0-9]{4}-[0-9]{2}-[0-9]{2})\s+and\s+([0-9]{4}-[0-9]{2}-[0-9]{2})").unwrap();
+    if let Some(c) = between_re.captures(&q) {
+        return Some(TimeWindow {
+            from: c[1].to_string(),
+            to: c[2].to_string(),
+            label: format!("between {} and {}", &c[1], &c[2]),
+        });
+    }
+
+    let last_re = Regex::new(r"last\s+(\d+)\s+(minute|minutes|min|hour|hours|hr|hrs|day|days)").unwrap();
+    if let Some(c) = last_re.captures(&q) {
+        if let Ok(n) = c[1].parse::<i64>() {
+            let dur = if c[2].starts_with("day") {
+                Duration::days(n)
+            } else if c[2].starts_with("hour") || c[2].starts_with("hr") {
+                Duration::hours(n)
+            } else {
+                Duration::minutes(n)
+            };
+            return Some(TimeWindow {
+                from: (now - dur).to_rfc3339(),
+                to: now.to_rfc3339(),
+                label: format!("last {} {}", n, &c[2]),
+            });
+        }
+    }
+
+    let since_re = Regex::new(r"(?:since|after)\s+([0-9]{4}-[0-9]{2}-[0-9]{2})").unwrap();
+    if let Some(c) = since_re.captures(&q) {
+        return Some(TimeWindow {
+            from: c[1].to_string(),
+            to: now.to_rfc3339(),
+            label: format!("since {}", &c[1]),
+        });
+    }
+
+    if q.contains("yesterday") {
+        let y = (now - Duration::days(1)).format("%Y-%m-%d").to_string();
+        return Some(TimeWindow {
+            from: format!("{}T00:00:00Z", y),
+            to: format!("{}T23:59:59Z", y),
+            label: "yesterday".into(),
+        });
+    }
+    if q.contains("today") {
+        let t = now.format("%Y-%m-%d").to_string();
+        return Some(TimeWindow {
+            from: format!("{}T00:00:00Z", t),
+            to: now.to_rfc3339(),
+            label: "today".into(),
+        });
+    }
+
+    if q.contains("this quarter") || q.contains("last quarter") {
+        let m = now.month();
+        let q_idx = (m - 1) / 3;
+        let label = if q.contains("last quarter") { "last quarter" } else { "this quarter" };
+        let start_m = if q.contains("last quarter") {
+            if q_idx == 0 { 10 } else { (q_idx - 1) * 3 + 1 }
+        } else {
+            q_idx * 3 + 1
+        };
+        let year = if q.contains("last quarter") && q_idx == 0 { now.year() - 1 } else { now.year() };
+        return Some(TimeWindow {
+            from: format!("{:04}-{:02}-01", year, start_m),
+            to: now.to_rfc3339(),
+            label: label.into(),
+        });
+    }
+
+    None
+}
+
+/// Gazetteer disambiguation (§4.1): returns Ok(Some((value, column))), Ok(None), or Err(ClarifyOptions) on tie.
+pub fn resolve_gazetteer(
+    tokens: &[String],
+    gazetteer: &[GazetteerCandidate],
+    intent: &str,
+    session_prefs: &HashMap<String, String>,
+) -> Result<Option<(String, String)>, Vec<ClarifyOption>> {
+    for tok in tokens {
+        let matches: Vec<&GazetteerCandidate> = gazetteer
+            .iter()
+            .filter(|g| g.value.eq_ignore_ascii_case(tok))
+            .collect();
+        if matches.is_empty() {
+            continue;
+        }
+        let pref_key = format!("gaz:{}", tok.to_lowercase());
+        if let Some(chosen_col) = session_prefs.get(&pref_key) {
+            return Ok(Some((tok.clone(), chosen_col.clone())));
+        }
+        if matches.len() == 1 {
+            return Ok(Some((matches[0].value.clone(), matches[0].column.clone())));
+        }
+
+        let mut scored: Vec<(&GazetteerCandidate, f64)> = matches
+            .iter()
+            .map(|c| {
+                let mut s = c.base_score;
+                if c.compat.iter().any(|x| x == "*" || x == intent) {
+                    s += 0.5;
+                }
+                if tokens.iter().any(|t| t.eq_ignore_ascii_case(&c.kind)) {
+                    s += 0.6; // adjacent cue boost
+                }
+                (*c, s)
+            })
+            .collect();
+        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+
+        if (scored[0].1 - scored[1].1).abs() < 0.05 {
+            let opts = scored
+                .into_iter()
+                .take(3)
+                .enumerate()
+                .map(|(idx, (c, _))| ClarifyOption {
+                    id: format!("gaz_opt_{}", idx),
+                    label: format!("{} '{}' (column: {})", c.kind, c.value, c.column),
+                    slot: pref_key.clone(),
+                    value: c.column.clone(),
+                })
+                .collect();
+            return Err(opts);
+        }
+        return Ok(Some((scored[0].0.value.clone(), scored[0].0.column.clone())));
+    }
+    Ok(None)
 }
 
 pub fn parse_question(
     question: &str,
     default_mode: ReasoningMode,
+    default_render: RenderMode,
     domain_aliases: &HashMap<String, Vec<String>>,
     known_entities: &[String],
+    gazetteer: &[GazetteerCandidate],
     session_prefs: &HashMap<String, String>,
 ) -> NluOutcome {
     let base_vocab = [
-        "anomaly", "anomalies", "check", "audit", "trace", "explain", "why", "latency",
-        "packet", "packets", "layer", "traffic", "order", "orders", "delivery", "courier",
+        "anomaly", "check", "audit", "trace", "explain", "why", "latency",
+        "packet", "layer", "traffic", "order", "delivery", "courier",
         "call", "tower", "msisdn", "status", "health", "top", "list", "all", "last",
-        "minutes", "hours", "flow", "drop", "drops", "sla", "breach", "timeout", "compare",
+        "minute", "hour", "day", "flow", "drop", "sla", "breach", "timeout", "compare",
+        "map", "plot", "chart", "trend", "summary", "table", "invoice", "payment",
+        "warehouse", "inventory", "fail", "spike", "region", "zone", "north",
     ];
     let tokens = normalize_tokens(question, &base_vocab);
     if tokens.is_empty() {
@@ -120,13 +308,15 @@ pub fn parse_question(
     let mut concepts: Vec<String> = Vec::new();
     for tok in &tokens {
         match tok.as_str() {
-            "anomaly" | "anomalies" | "breach" | "drop" | "drops" | "timeout" | "why" | "spike" => {
+            "anomaly" | "breach" | "drop" | "timeout" | "why" | "spike" | "fail" => {
                 concepts.push("ANOMALY_SCAN".into());
             }
             "audit" | "trace" | "explain" | "list" | "status" | "show" | "all" => {
                 concepts.push("AUDIT_QUERY".into());
             }
             "top" | "highest" | "most" => concepts.push("TOP_N".into()),
+            "trend" | "chart" => concepts.push("TREND".into()),
+            "map" | "plot" => concepts.push("RENDER_MAP".into()),
             _ => {}
         }
         for (concept, aliases) in domain_aliases {
@@ -136,7 +326,6 @@ pub fn parse_question(
         }
     }
 
-    // Score intents deterministically
     let mut scores_map: HashMap<&str, f64> = HashMap::new();
     scores_map.insert("ANOMALY_INVESTIGATION", 0.0);
     scores_map.insert("AUDIT_TRACE_QUERY", 0.0);
@@ -147,6 +336,7 @@ pub fn parse_question(
             "ANOMALY_SCAN" => *scores_map.get_mut("ANOMALY_INVESTIGATION").unwrap() += 1.2,
             "AUDIT_QUERY" => *scores_map.get_mut("AUDIT_TRACE_QUERY").unwrap() += 1.0,
             "TOP_N" => *scores_map.get_mut("TOP_N_SUMMARY").unwrap() += 1.1,
+            "TREND" | "RENDER_MAP" => *scores_map.get_mut("AUDIT_TRACE_QUERY").unwrap() += 0.9,
             _ => {
                 *scores_map.get_mut("ANOMALY_INVESTIGATION").unwrap() += 0.35;
                 *scores_map.get_mut("AUDIT_TRACE_QUERY").unwrap() += 0.35;
@@ -170,13 +360,12 @@ pub fn parse_question(
             nearest: vec![
                 "Check anomalies in the last 60 minutes".into(),
                 "Audit trace for <entity_id>".into(),
-                "Top 5 <metric>".into(),
+                "Plot <entity_id> on a map".into(),
             ],
             tokens,
         };
     }
 
-    // Ambiguity check unless resolved by session preference or explicit mode
     if (ranked[0].score - ranked[1].score) < MARGIN && !session_prefs.contains_key("intent_disambig") {
         return NluOutcome::Clarify {
             prompt: "Your request matches multiple deterministic intents. Which mode do you want?".into(),
@@ -204,47 +393,59 @@ pub fn parse_question(
         ranked[0].intent.clone()
     };
 
-    let mode = if chosen_intent == "ANOMALY_INVESTIGATION" {
-        ReasoningMode::Anomaly
-    } else if tokens.iter().any(|t| t == "anomaly" || t == "anomalies") {
+    // Gazetteer tie resolution
+    let (gaz_entity, resolved_column) = match resolve_gazetteer(&tokens, gazetteer, &chosen_intent, session_prefs) {
+        Ok(Some((val, col))) => (Some(val), Some(col)),
+        Ok(None) => (None, None),
+        Err(options) => {
+            return NluOutcome::Clarify {
+                prompt: "Ambiguous entity/term matched multiple columns. Which did you mean?".into(),
+                options,
+                tokens,
+            };
+        }
+    };
+
+    let mode = if chosen_intent == "ANOMALY_INVESTIGATION" || tokens.iter().any(|t| t == "anomaly") {
         ReasoningMode::Anomaly
     } else {
         default_mode
     };
 
-    // Extract entity filter (IP, order ID, msisdn, etc.)
-    let mut entity_filter = None;
-    for tok in &tokens {
-        if let Some(m) = known_entities.iter().find(|e| e.eq_ignore_ascii_case(tok)) {
-            entity_filter = Some(m.clone());
-            break;
-        }
-        if is_protected_literal(tok) && !tok.chars().all(|c| c.is_ascii_digit()) {
-            entity_filter = Some(tok.clone());
-            break;
+    let render_mode = if tokens.iter().any(|t| t == "map" || t == "plot") {
+        RenderMode::Map
+    } else if tokens.iter().any(|t| t == "chart" || t == "trend") {
+        RenderMode::Chart
+    } else if tokens.iter().any(|t| t == "summary") {
+        RenderMode::Summary
+    } else if tokens.iter().any(|t| t == "table") {
+        RenderMode::Table
+    } else {
+        default_render
+    };
+
+    let mut entity_filter = gaz_entity;
+    if entity_filter.is_none() {
+        for tok in &tokens {
+            if let Some(m) = known_entities.iter().find(|e| e.eq_ignore_ascii_case(tok)) {
+                entity_filter = Some(m.clone());
+                break;
+            }
+            if is_protected_literal(tok) && !tok.chars().all(|c| c.is_ascii_digit()) {
+                entity_filter = Some(tok.clone());
+                break;
+            }
         }
     }
 
-    // Extract OSI/hierarchy layer ("layer 4", "l4", "l7")
     let layer_re = Regex::new(r"(?i)\b(?:layer|l)\s*([1-7])\b").unwrap();
     let target_layer = layer_re
         .captures(question)
         .and_then(|c| c.get(1))
         .and_then(|m| m.as_str().parse::<u8>().ok());
 
-    // Extract time window ("last 30 minutes", "last 2 hours")
-    let win_re = Regex::new(r"(?i)\blast\s+(\d+)\s+(minute|minutes|min|hour|hours|hr|hrs)\b").unwrap();
-    let window_minutes = win_re.captures(question).and_then(|c| {
-        let n = c.get(1)?.as_str().parse::<u64>().ok()?;
-        let unit = c.get(2)?.as_str().to_lowercase();
-        if unit.starts_with("hour") || unit.starts_with("hr") {
-            Some(n * 60)
-        } else {
-            Some(n)
-        }
-    });
+    let time_window = parse_time(question);
 
-    // Extract limit ("top 5")
     let top_re = Regex::new(r"(?i)\btop\s+(\d+)\b").unwrap();
     let limit = top_re
         .captures(question)
@@ -255,9 +456,11 @@ pub fn parse_question(
     NluOutcome::Ok(ParsedNeeds {
         intent: chosen_intent,
         mode,
+        render_mode,
         entity_filter,
+        resolved_column,
         target_layer,
-        window_minutes,
+        time_window,
         limit,
         tokens,
         matched_concepts: concepts,

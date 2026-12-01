@@ -8,6 +8,22 @@ pub enum ReasoningMode {
     Anomaly,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenderMode {
+    Table,
+    Summary,
+    Chart,
+    Map,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TimeWindow {
+    pub from: String,
+    pub to: String,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Clearance {
@@ -34,6 +50,25 @@ pub enum ArchetypeKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "strategy", rename_all = "snake_case")]
+pub enum JoinStrategy {
+    Direct,
+    FanOutMerge { merge_spec: String },
+    Pushdown { small_side: String },
+    StagedSemiJoin { key_cap: usize },
+    Prematerialized { table: String, freshness: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GazetteerCandidate {
+    pub value: String,
+    pub column: String,
+    pub kind: String,
+    pub base_score: f64,
+    pub compat: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FieldDef {
     pub name: String,
     pub data_type: String,
@@ -44,6 +79,7 @@ pub struct FieldDef {
 pub struct IndexManifest {
     pub adapter_id: String,
     pub kind: String,
+    pub dialect: String,
     pub layer: u8,
     pub parent_adapter: Option<String>,
     pub trust_level: TrustLevel,
@@ -63,6 +99,14 @@ pub struct ArchetypeBinding {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DrillDownLink {
+    pub from_layer: u8,
+    pub to_layer: u8,
+    pub to_adapter: String,
+    pub join_key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompanyBindingProfile {
     pub profile_id: String,
     pub company_name: String,
@@ -70,14 +114,7 @@ pub struct CompanyBindingProfile {
     pub lexicon_aliases: HashMap<String, Vec<String>>,
     pub archetypes: Vec<ArchetypeBinding>,
     pub drill_down_links: Vec<DrillDownLink>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DrillDownLink {
-    pub from_layer: u8,
-    pub to_layer: u8,
-    pub to_adapter: String,
-    pub join_key: String,
+    pub default_render: RenderMode,
 }
 
 pub type Row = HashMap<String, serde_json::Value>;
@@ -125,10 +162,13 @@ pub enum AgentResponse {
         trace_id: String,
         profile_id: String,
         mode: ReasoningMode,
+        render_mode: RenderMode,
         summary: String,
         rows: Vec<Row>,
         deviations: Vec<Deviation>,
         proofs: Vec<ProofChain>,
+        sql_emitted: Vec<String>,
+        render_payload: serde_json::Value,
         routed_nodes: Vec<String>,
         dormant_nodes: Vec<String>,
         trace: Vec<TraceStep>,

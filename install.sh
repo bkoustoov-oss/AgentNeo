@@ -3,7 +3,7 @@
 # Usage: curl -fsSL https://raw.githubusercontent.com/Koustoov/AgentNeo/main/install.sh | sh
 set -eu
 
-REPO="Koustoov/AgentNeo"
+REPO="bkoustoov-oss/AgentNeo"
 INSTALL_DIR="${AGENTNEO_INSTALL_DIR:-$HOME/.agentneo}"
 BIN_DIR="$INSTALL_DIR/bin"
 SRC_DIR="$INSTALL_DIR/src"

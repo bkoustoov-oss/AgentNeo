@@ -2,7 +2,7 @@
 # Usage: irm https://raw.githubusercontent.com/Koustoov/AgentNeo/main/install.ps1 | iex
 $ErrorActionPreference = "Stop"
 
-$Repo = "Koustoov/AgentNeo"
+$Repo = "bkoustoov-oss/AgentNeo"
 $InstallDir = if ($env:AGENTNEO_INSTALL_DIR) { $env:AGENTNEO_INSTALL_DIR } else { Join-Path $HOME ".agentneo" }
 $BinDir = Join-Path $InstallDir "bin"
 $SrcDir = Join-Path $InstallDir "src"

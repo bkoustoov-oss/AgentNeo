@@ -1,12 +1,12 @@
-use crate::adapters::{dormant_enterprise_adapters, make_http_adapter, QuerySliceReq, RegisteredAdapter};
+use crate::adapters::{dormant_enterprise_adapters, make_http_adapter, HttpApiConfig, QuerySliceReq, RegisteredAdapter};
 use crate::archetypes::evaluate_archetype;
 use crate::context_tree::ContextTree;
 use crate::ir::{compile_plan, IrOp};
 use crate::nlu::{parse_question, NluOutcome};
-use crate::presets::{builtin_adapters, builtin_profiles};
+use crate::presets::{builtin_adapters, builtin_gazetteer, builtin_profiles};
 use crate::types::{
     AgentResponse, ArchetypeBinding, ArchetypeKind, Clearance, CompanyBindingProfile, Deviation,
-    ProofChain, ReasoningMode, Row, TraceStep,
+    GazetteerCandidate, ProofChain, ReasoningMode, RenderMode, Row, TraceStep,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,16 @@ pub struct AuditEntry {
     pub deviations_count: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MissEntry {
+    pub trace_id: String,
+    pub timestamp: String,
+    pub profile_id: String,
+    pub question: String,
+    pub kind: String,
+    pub detail: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct SessionState {
     pub preferences: HashMap<String, String>,
@@ -40,9 +50,11 @@ pub struct Supervisor {
     pub tree: ContextTree,
     pub adapters: HashMap<String, RegisteredAdapter>,
     pub profiles: HashMap<String, CompanyBindingProfile>,
+    pub gazetteer: Vec<GazetteerCandidate>,
     pub active_profile_id: String,
     pub sessions: HashMap<String, SessionState>,
     pub audit_log: Vec<AuditEntry>,
+    pub miss_queue: Vec<MissEntry>,
     pub worm_path: Option<String>,
 }
 
@@ -66,9 +78,11 @@ impl Supervisor {
             tree,
             adapters,
             profiles,
+            gazetteer: builtin_gazetteer(),
             active_profile_id: "network_osi".into(),
             sessions: HashMap::new(),
             audit_log: Vec::new(),
+            miss_queue: Vec::new(),
             worm_path,
         }
     }
@@ -81,20 +95,23 @@ impl Supervisor {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn register_custom_api_binding(
         &mut self,
         profile_id: &str,
         company_name: &str,
         adapter_id: &str,
-        url: &str,
+        cfg: HttpApiConfig,
         layer: u8,
         archetype: ArchetypeKind,
         entity_field: &str,
         metric_or_state_field: &str,
+        tolerances: HashMap<String, f64>,
+        allowed_states: Vec<String>,
     ) {
         let adapter = make_http_adapter(
             adapter_id,
-            url,
+            cfg,
             layer,
             vec!["api".into(), "custom".into(), entity_field.into(), metric_or_state_field.into()],
             vec![entity_field.into(), metric_or_state_field.into()],
@@ -121,10 +138,11 @@ impl Supervisor {
                 layer,
                 adapter_id: adapter_id.into(),
                 role_map,
-                tolerances: HashMap::new(),
-                allowed_states: vec![],
+                tolerances,
+                allowed_states,
             }],
             drill_down_links: vec![],
+            default_render: RenderMode::Table,
         };
         self.profiles.insert(profile_id.into(), profile);
         self.active_profile_id = profile_id.into();
@@ -135,7 +153,7 @@ impl Supervisor {
         for adapter in self.adapters.values() {
             if let crate::adapters::AdapterBackend::JsonFeed { rows } = &adapter.backend {
                 for r in rows {
-                    for k in ["src_ip", "order_id", "courier_id"] {
+                    for k in ["src_ip", "order_id", "courier_id", "msisdn", "acct_id"] {
                         if let Some(serde_json::Value::String(s)) = r.get(k) {
                             ents.insert(s.clone());
                         }
@@ -157,6 +175,11 @@ impl Supervisor {
         let trace_id = format!("tr-{:05}", seq);
         let mut trace = Vec::new();
 
+        // Reset active markers so sidebar reflects only the current routed query
+        for a in self.adapters.values_mut() {
+            a.active = false;
+        }
+
         let profile = self.profiles[&self.active_profile_id].clone();
         let prefs = self
             .sessions
@@ -166,16 +189,26 @@ impl Supervisor {
             .clone();
         let known = self.known_entities();
 
-        let needs = match parse_question(question, default_mode, &profile.lexicon_aliases, &known, &prefs) {
+        let needs = match parse_question(
+            question,
+            default_mode,
+            profile.default_render,
+            &profile.lexicon_aliases,
+            &known,
+            &self.gazetteer,
+            &prefs,
+        ) {
             NluOutcome::Ok(n) => n,
             NluOutcome::Clarify { prompt, options, tokens } => {
                 trace.push(TraceStep { stage: "nlu_clarify".into(), detail: json!({ "tokens": tokens, "prompt": prompt }) });
                 self.sessions.entry(session_id.to_string()).or_default().pending_question = Some((question.into(), default_mode));
+                self.record_miss(&trace_id, &profile.profile_id, question, "clarify", &prompt);
                 self.record_audit(&trace_id, session_id, &profile.profile_id, question, "clarify", &[], 0);
                 return AgentResponse::Clarify { trace_id, prompt, options, trace };
             }
             NluOutcome::Reject { reason, nearest, tokens } => {
                 trace.push(TraceStep { stage: "nlu_reject".into(), detail: json!({ "tokens": tokens, "reason": reason }) });
+                self.record_miss(&trace_id, &profile.profile_id, question, "reject", &reason);
                 self.record_audit(&trace_id, session_id, &profile.profile_id, question, "reject", &[], 0);
                 return AgentResponse::Reject { trace_id, reason, nearest_capabilities: nearest, trace };
             }
@@ -193,12 +226,19 @@ impl Supervisor {
             detail: json!({ "routed": routed, "dormant_count": dormant.len(), "blocked": blocked }),
         });
 
+        let dialects: Vec<(String, String)> = routed
+            .iter()
+            .map(|id| {
+                let d = self.adapters.get(id).map(|a| a.manifest.dialect.clone()).unwrap_or_else(|| "postgres".into());
+                (id.clone(), d)
+            })
+            .collect();
         let accessible: Vec<(String, Vec<String>)> = routed
             .iter()
             .map(|id| (id.clone(), self.tree.accessible_fields(id, clearance)))
             .collect();
 
-        let plan = compile_plan(&needs, &profile, &routed, &accessible);
+        let plan = compile_plan(&needs, &profile, &routed, &dialects, &accessible);
         trace.push(TraceStep {
             stage: "ir_plan".into(),
             detail: serde_json::to_value(&plan).unwrap_or_default(),
@@ -248,7 +288,6 @@ impl Supervisor {
                     }
                 }
                 IrOp::DrillDownLayer { from_layer, to_layer, to_adapter, join_key, .. } => {
-                    // Bounded causal drill-down: only trigger if an anomaly was detected at from_layer
                     let flagged_entities: Vec<String> = deviations
                         .iter()
                         .filter(|d| d.layer == *from_layer)
@@ -283,13 +322,14 @@ impl Supervisor {
                         }
                     }
                 }
-                IrOp::EmitOutput { .. } => {}
+                IrOp::JoinPlan { .. } | IrOp::EmitOutput { .. } => {}
             }
         }
 
+        let render_payload = build_render_payload(needs.render_mode, &all_rows);
         let summary = match needs.mode {
             ReasoningMode::Audit => format!(
-                "Audit complete for '{}' ({}): {} rows observed across {:?} (stored 0 bytes locally).",
+                "Audit complete for '{}' ({}): {} rows observed across {:?} (0 bytes stored locally).",
                 profile.company_name, needs.intent, all_rows.len(), visited_adapters
             ),
             ReasoningMode::Anomaly => format!(
@@ -304,10 +344,13 @@ impl Supervisor {
             trace_id,
             profile_id: profile.profile_id,
             mode: needs.mode,
+            render_mode: needs.render_mode,
             summary,
             rows: all_rows,
             deviations,
             proofs,
+            sql_emitted: plan.sql_emitted,
+            render_payload,
             routed_nodes: visited_adapters,
             dormant_nodes: dormant,
             trace,
@@ -335,6 +378,17 @@ impl Supervisor {
                 trace: vec![],
             }
         }
+    }
+
+    fn record_miss(&mut self, trace_id: &str, profile_id: &str, question: &str, kind: &str, detail: &str) {
+        self.miss_queue.push(MissEntry {
+            trace_id: trace_id.into(),
+            timestamp: Utc::now().to_rfc3339(),
+            profile_id: profile_id.into(),
+            question: question.into(),
+            kind: kind.into(),
+            detail: detail.into(),
+        });
     }
 
     fn record_audit(
@@ -365,5 +419,21 @@ impl Supervisor {
             }
         }
         self.audit_log.push(entry);
+    }
+}
+
+fn build_render_payload(mode: RenderMode, rows: &[Row]) -> serde_json::Value {
+    match mode {
+        RenderMode::Map => {
+            let markers: Vec<_> = rows
+                .iter()
+                .filter(|r| r.contains_key("lat") && r.contains_key("lon"))
+                .map(|r| json!({ "lat": r["lat"], "lon": r["lon"], "label": r.get("tower_id").or_else(|| r.get("courier_id")).unwrap_or(&json!("node")) }))
+                .collect();
+            json!({ "kind": "geojson_markers", "markers": markers })
+        }
+        RenderMode::Chart => json!({ "kind": "series", "points": rows.len() }),
+        RenderMode::Summary => json!({ "kind": "summary", "row_count": rows.len() }),
+        RenderMode::Table => json!({ "kind": "table", "row_count": rows.len() }),
     }
 }

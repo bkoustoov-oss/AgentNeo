@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Deterministic, zero-copy, company-agile NLU & anomaly reasoning supervisor ('Grab none, watch everyone')"
 license = "AGPL-2.0"
-repository = "https://github.com/Koustoov/AgentNeo"
+repository = "https://github.com/bkoustoov-oss/AgentNeo"
 keywords = ["nlu", "deterministic", "observability", "anomaly-detection", "agent"]
 categories = ["command-line-utilities", "web-programming::http-server", "database"]
 

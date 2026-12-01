@@ -1,3 +1,4 @@
+use crate::adapters::{probe_http_endpoint, HttpApiConfig};
 use crate::supervisor::Supervisor;
 use crate::types::{ArchetypeKind, Clearance, ReasoningMode};
 use axum::{
@@ -8,6 +9,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tower_http::cors::CorsLayer;
@@ -30,15 +32,29 @@ pub struct ClarifyReq {
 }
 
 #[derive(Deserialize)]
+pub struct ProbeReq {
+    pub url: String,
+    pub method: Option<String>,
+    pub headers: Option<HashMap<String, String>>,
+    pub response_path: Option<String>,
+}
+
+#[derive(Deserialize)]
 pub struct CustomBindingReq {
     pub profile_id: String,
     pub company_name: String,
     pub adapter_id: String,
     pub url: String,
+    pub method: Option<String>,
+    pub headers: Option<HashMap<String, String>>,
+    pub response_path: Option<String>,
+    pub entity_param: Option<String>,
     pub layer: u8,
     pub archetype: ArchetypeKind,
     pub entity_field: String,
     pub metric_or_state_field: String,
+    pub tolerances: Option<HashMap<String, f64>>,
+    pub allowed_states: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -54,8 +70,10 @@ pub fn build_router(state: SharedSupervisor) -> Router {
         .route("/api/ask", post(ask))
         .route("/api/clarify", post(clarify))
         .route("/api/profile", post(select_profile))
+        .route("/api/probe", post(probe_api))
         .route("/api/bindings", post(add_custom_binding))
         .route("/api/audit", get(get_audit))
+        .route("/api/misses", get(get_misses))
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -78,6 +96,7 @@ async fn get_state(State(sup): State<SharedSupervisor>) -> impl IntoResponse {
             json!({
                 "adapter_id": a.manifest.adapter_id,
                 "kind": a.manifest.kind,
+                "dialect": a.manifest.dialect,
                 "layer": a.manifest.layer,
                 "trust_level": a.manifest.trust_level,
                 "active": a.active,
@@ -90,6 +109,7 @@ async fn get_state(State(sup): State<SharedSupervisor>) -> impl IntoResponse {
         "profiles": profiles,
         "adapters": adapters,
         "audit_count": s.audit_log.len(),
+        "miss_count": s.miss_queue.len(),
     }))
 }
 
@@ -122,20 +142,48 @@ async fn select_profile(
     }
 }
 
+async fn probe_api(Json(req): Json<ProbeReq>) -> impl IntoResponse {
+    let cfg = HttpApiConfig {
+        url: req.url,
+        method: req.method.unwrap_or_else(|| "GET".into()),
+        headers: req.headers.unwrap_or_default(),
+        response_path: req.response_path,
+        entity_param: None,
+    };
+    match probe_http_endpoint(&cfg).await {
+        Ok((fields, row_count, latency_ms)) => Json(json!({
+            "ok": true,
+            "fields": fields,
+            "row_count": row_count,
+            "latency_ms": latency_ms
+        })),
+        Err(e) => Json(json!({ "ok": false, "error": e })),
+    }
+}
+
 async fn add_custom_binding(
     State(sup): State<SharedSupervisor>,
     Json(req): Json<CustomBindingReq>,
 ) -> impl IntoResponse {
     let mut s = sup.lock().await;
+    let cfg = HttpApiConfig {
+        url: req.url,
+        method: req.method.unwrap_or_else(|| "GET".into()),
+        headers: req.headers.unwrap_or_default(),
+        response_path: req.response_path,
+        entity_param: req.entity_param,
+    };
     s.register_custom_api_binding(
         &req.profile_id,
         &req.company_name,
         &req.adapter_id,
-        &req.url,
+        cfg,
         req.layer,
         req.archetype,
         &req.entity_field,
         &req.metric_or_state_field,
+        req.tolerances.unwrap_or_default(),
+        req.allowed_states.unwrap_or_default(),
     );
     Json(json!({ "ok": true, "active_profile_id": s.active_profile_id }))
 }
@@ -143,4 +191,9 @@ async fn add_custom_binding(
 async fn get_audit(State(sup): State<SharedSupervisor>) -> impl IntoResponse {
     let s = sup.lock().await;
     Json(json!({ "entries": s.audit_log }))
+}
+
+async fn get_misses(State(sup): State<SharedSupervisor>) -> impl IntoResponse {
+    let s = sup.lock().await;
+    Json(json!({ "misses": s.miss_queue }))
 }
