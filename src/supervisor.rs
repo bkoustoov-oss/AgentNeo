@@ -22,6 +22,7 @@ static TRACE_SEQ: AtomicU64 = AtomicU64::new(1);
 pub struct AuditEntry {
     pub trace_id: String,
     pub timestamp: String,
+    pub actor_id: String,
     pub session_id: String,
     pub profile_id: String,
     pub question: String,
@@ -171,6 +172,17 @@ impl Supervisor {
         default_mode: ReasoningMode,
         clearance: Clearance,
     ) -> AgentResponse {
+        self.ask_as("local", session_id, question, default_mode, clearance).await
+    }
+
+    pub async fn ask_as(
+        &mut self,
+        actor_id: &str,
+        session_id: &str,
+        question: &str,
+        default_mode: ReasoningMode,
+        clearance: Clearance,
+    ) -> AgentResponse {
         let seq = TRACE_SEQ.fetch_add(1, Ordering::SeqCst);
         let trace_id = format!("tr-{:05}", seq);
         let mut trace = Vec::new();
@@ -203,13 +215,13 @@ impl Supervisor {
                 trace.push(TraceStep { stage: "nlu_clarify".into(), detail: json!({ "tokens": tokens, "prompt": prompt }) });
                 self.sessions.entry(session_id.to_string()).or_default().pending_question = Some((question.into(), default_mode));
                 self.record_miss(&trace_id, &profile.profile_id, question, "clarify", &prompt);
-                self.record_audit(&trace_id, session_id, &profile.profile_id, question, "clarify", &[], 0);
+                self.record_audit(&trace_id, actor_id, session_id, &profile.profile_id, question, "clarify", &[], 0);
                 return AgentResponse::Clarify { trace_id, prompt, options, trace };
             }
             NluOutcome::Reject { reason, nearest, tokens } => {
                 trace.push(TraceStep { stage: "nlu_reject".into(), detail: json!({ "tokens": tokens, "reason": reason }) });
                 self.record_miss(&trace_id, &profile.profile_id, question, "reject", &reason);
-                self.record_audit(&trace_id, session_id, &profile.profile_id, question, "reject", &[], 0);
+                self.record_audit(&trace_id, actor_id, session_id, &profile.profile_id, question, "reject", &[], 0);
                 return AgentResponse::Reject { trace_id, reason, nearest_capabilities: nearest, trace };
             }
         };
@@ -338,7 +350,7 @@ impl Supervisor {
             ),
         };
 
-        self.record_audit(&trace_id, session_id, &profile.profile_id, question, "ok", &visited_adapters, deviations.len());
+        self.record_audit(&trace_id, actor_id, session_id, &profile.profile_id, question, "ok", &visited_adapters, deviations.len());
 
         AgentResponse::Ok {
             trace_id,
@@ -364,12 +376,23 @@ impl Supervisor {
         value: &str,
         clearance: Clearance,
     ) -> AgentResponse {
+        self.clarify_as("local", session_id, slot, value, clearance).await
+    }
+
+    pub async fn clarify_as(
+        &mut self,
+        actor_id: &str,
+        session_id: &str,
+        slot: &str,
+        value: &str,
+        clearance: Clearance,
+    ) -> AgentResponse {
         let sess = self.sessions.entry(session_id.to_string()).or_default();
         sess.preferences.insert(slot.to_string(), value.to_string());
         let pending = sess.pending_question.take();
 
         if let Some((q, mode)) = pending {
-            self.ask(session_id, &q, mode, clearance).await
+            self.ask_as(actor_id, session_id, &q, mode, clearance).await
         } else {
             AgentResponse::Reject {
                 trace_id: "tr-clarify-none".into(),
@@ -391,9 +414,11 @@ impl Supervisor {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn record_audit(
         &mut self,
         trace_id: &str,
+        actor_id: &str,
         session_id: &str,
         profile_id: &str,
         question: &str,
@@ -404,6 +429,7 @@ impl Supervisor {
         let entry = AuditEntry {
             trace_id: trace_id.into(),
             timestamp: Utc::now().to_rfc3339(),
+            actor_id: actor_id.into(),
             session_id: session_id.into(),
             profile_id: profile_id.into(),
             question: question.into(),

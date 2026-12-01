@@ -46,8 +46,13 @@ cargo run --release -- gui --port 8420 --open
 
 Then open **http://127.0.0.1:8420** in your browser.
 
-### CLI Usage
+### CLI Usage & API Authentication
 ```sh
+# Launch GUI with inbound User API Auth & Role-Based Clearance
+agentneo gui --port 8420 --api-token "my-admin-secret"
+# Or multi-role tokens (token:user_id:clearance):
+agentneo gui --port 8420 --role-token "tok_bob:bob:public" --role-token "tok_alice:alice:restricted"
+
 # Run Network OSI cross-layer anomaly check
 agentneo ask "Check anomalies in network traffic" --profile network_osi --mode anomaly
 

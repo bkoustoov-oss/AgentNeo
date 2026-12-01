@@ -1,8 +1,9 @@
-use agentneo::gui::{build_router, SharedSupervisor};
+use agentneo::auth::AuthRegistry;
+use agentneo::gui::{build_router, build_router_with_auth, SharedSupervisor};
 use agentneo::nlu::parse_time;
 use agentneo::supervisor::Supervisor;
 use agentneo::types::{AgentResponse, Clearance, ReasoningMode, RenderMode};
-use axum::{routing::get, Json, Router};
+use axum::{http::HeaderMap, http::StatusCode, routing::{get, post}, Json, Router};
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -168,4 +169,166 @@ async fn test_gui_server_probe_and_custom_http_api_bridge() {
         .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
     assert_eq!(ask_resp["status"], "ok");
     assert!(ask_resp["deviations"].as_array().unwrap().iter().any(|d| d["entity"] == "svc-gw"));
+}
+
+#[tokio::test]
+async fn test_outbound_company_api_auth_and_inbound_user_rbac() {
+    // 1. Mock corporate API enforcing OAuth2 client credentials + Bearer token
+    let corp_api = Router::new()
+        .route(
+            "/oauth/token",
+            post(|| async {
+                Json(json!({ "access_token": "corp-jwt-secret-999", "expires_in": 3600 }))
+            }),
+        )
+        .route(
+            "/debug/protected",
+            get(|headers: HeaderMap| async move {
+                let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
+                if auth == "Bearer corp-jwt-secret-999" {
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "rows": [
+                                { "entity": "core-1", "latency_ms": 10 },
+                                { "entity": "core-2", "latency_ms": 12 },
+                                { "entity": "core-3", "latency_ms": 11 },
+                                { "entity": "core-bad", "latency_ms": 880 }
+                            ]
+                        })),
+                    )
+                } else {
+                    (StatusCode::UNAUTHORIZED, Json(json!({ "error": "missing bearer" })))
+                }
+            }),
+        )
+        .route(
+            "/debug/apikey",
+            get(|headers: HeaderMap| async move {
+                let key = headers.get("x-corp-key").and_then(|v| v.to_str().ok()).unwrap_or("");
+                if key == "secret-api-key-123" {
+                    (StatusCode::OK, Json(json!({ "rows": [{ "entity": "db-1", "latency_ms": 5 }] })))
+                } else {
+                    (StatusCode::UNAUTHORIZED, Json(json!({ "error": "missing x-corp-key" })))
+                }
+            }),
+        );
+
+    let corp_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let corp_addr = corp_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(corp_listener, corp_api).await.unwrap();
+    });
+
+    // 2. Start AgentNeo with inbound role-based API tokens
+    let auth = AuthRegistry::from_env_and_args(
+        None,
+        vec![
+            "tok_viewer:bob:public".into(),
+            "tok_admin:alice:restricted".into(),
+        ],
+    );
+    let sup: SharedSupervisor = Arc::new(Mutex::new(Supervisor::new(None)));
+    let app = build_router_with_auth(sup, auth);
+    let gui_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gui_addr = gui_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(gui_listener, app).await.unwrap();
+    });
+
+    let client = reqwest::Client::new();
+    let base = format!("http://{}", gui_addr);
+
+    // Unauthenticated caller must get 401
+    let unauth = client.get(format!("{}/api/state", base)).send().await.unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    // Public viewer ('bob') gets 403 when trying to bind an external API
+    let bob_bind = client
+        .post(format!("{}/api/bindings", base))
+        .header("X-AgentNeo-Key", "tok_viewer")
+        .json(&json!({
+            "profile_id": "x", "company_name": "x", "adapter_id": "x",
+            "url": "http://127.0.0.1:1", "layer": 7, "archetype": "baseline_envelope",
+            "entity_field": "entity", "metric_or_state_field": "latency_ms"
+        }))
+        .send().await.unwrap();
+    assert_eq!(bob_bind.status(), StatusCode::FORBIDDEN);
+
+    // Admin ('alice') probes OAuth2-protected company API & binds it
+    let probe = client
+        .post(format!("{}/api/probe", base))
+        .header("Authorization", "Bearer tok_admin")
+        .json(&json!({
+            "url": format!("http://{}/debug/protected", corp_addr),
+            "method": "GET",
+            "auth": {
+                "auth_type": "oauth2_client_credentials",
+                "token_url": format!("http://{}/oauth/token", corp_addr),
+                "client_id": "neo-client",
+                "client_secret": "neo-secret-xyz"
+            }
+        }))
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(probe["ok"], true);
+    assert_eq!(probe["row_count"], 4);
+
+    // Probe API-Key protected endpoint
+    let probe_key = client
+        .post(format!("{}/api/probe", base))
+        .header("X-AgentNeo-Key", "tok_admin")
+        .json(&json!({
+            "url": format!("http://{}/debug/apikey", corp_addr),
+            "auth": {
+                "auth_type": "api_key_header",
+                "header_name": "X-Corp-Key",
+                "api_key": "secret-api-key-123"
+            }
+        }))
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(probe_key["ok"], true);
+
+    // Bind OAuth2 endpoint & run anomaly detection
+    client
+        .post(format!("{}/api/bindings", base))
+        .header("Authorization", "Bearer tok_admin")
+        .json(&json!({
+            "profile_id": "corp_oauth",
+            "company_name": "Secured Corp",
+            "adapter_id": "corp_protected_api",
+            "url": format!("http://{}/debug/protected", corp_addr),
+            "auth": {
+                "auth_type": "oauth2_client_credentials",
+                "token_url": format!("http://{}/oauth/token", corp_addr),
+                "client_id": "neo-client",
+                "client_secret": "neo-secret-xyz"
+            },
+            "layer": 7,
+            "archetype": "baseline_envelope",
+            "entity_field": "entity",
+            "metric_or_state_field": "latency_ms"
+        }))
+        .send().await.unwrap();
+
+    // Verify /api/state redacts outbound secrets (never returns neo-secret-xyz)
+    let state_txt = client
+        .get(format!("{}/api/state", base))
+        .header("X-AgentNeo-Key", "tok_admin")
+        .send().await.unwrap().text().await.unwrap();
+    assert!(!state_txt.contains("neo-secret-xyz"));
+    assert!(state_txt.contains("oauth2_client_credentials"));
+
+    // Ask as alice -> anomaly detected on core-bad, actor recorded in audit
+    let ask_resp = client
+        .post(format!("{}/api/ask", base))
+        .header("X-AgentNeo-Key", "tok_admin")
+        .json(&json!({ "question": "Check anomalies in traffic", "mode": "anomaly", "profile_id": "corp_oauth" }))
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert!(ask_resp["deviations"].as_array().unwrap().iter().any(|d| d["entity"] == "core-bad"));
+
+    let audit = client
+        .get(format!("{}/api/audit", base))
+        .header("X-AgentNeo-Key", "tok_admin")
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(audit["entries"][0]["actor_id"], "alice");
 }

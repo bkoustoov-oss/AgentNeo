@@ -12,10 +12,12 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
-  aside { width: 340px; background: var(--panel); border-right: 1px solid var(--border); padding: 16px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 16px; }
+  aside { width: 350px; background: var(--panel); border-right: 1px solid var(--border); padding: 16px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 16px; }
   main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-  header { padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; align-items: center; justify-content: space-between; }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .badge { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--accent); }
+  .badge.locked { border-color: var(--ok); color: var(--ok); }
+  .badge.warn { border-color: var(--warn); color: var(--warn); }
   .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 8px; }
   select, input, button { background: #0d1117; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; font-size: 12px; min-width: 0; }
   button { cursor: pointer; background: #21262d; font-weight: 600; }
@@ -43,6 +45,8 @@
   .form-col { display: flex; flex-direction: column; gap: 6px; }
   .row-2 { display: flex; gap: 6px; }
   .row-2 > * { flex: 1; }
+  .auth-bar { display: flex; align-items: center; gap: 6px; }
+  .chk-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -59,7 +63,7 @@
           <input id="cfgProfileId" placeholder="Profile ID" value="custom_api">
           <input id="cfgCompany" placeholder="Company Name" value="My Internal API">
         </div>
-        <input id="cfgUrl" placeholder="http://host:port/debug/endpoint (any port/URL)">
+        <input id="cfgUrl" placeholder="http(s)://host:port/debug/endpoint">
         <div class="row-2">
           <select id="cfgMethod">
             <option value="GET">GET</option>
@@ -67,7 +71,18 @@
           </select>
           <input id="cfgRespPath" placeholder="JSON path (e.g. data.items)">
         </div>
-        <input id="cfgAuth" placeholder="Optional Header: Authorization: Bearer ...">
+
+        <select id="cfgAuthType" onchange="renderAuthInputs()">
+          <option value="bearer">Auth: Bearer / JWT Token</option>
+          <option value="api_key_header">Auth: API Key Header</option>
+          <option value="basic">Auth: HTTP Basic (User/Pass)</option>
+          <option value="oauth2_client_credentials">Auth: OAuth2 Client Credentials</option>
+          <option value="query_param">Auth: Query Param API Key</option>
+          <option value="none">Auth: None (Open Local Mock)</option>
+        </select>
+        <div id="outboundAuthFields" class="form-col"></div>
+        <label class="chk-row"><input type="checkbox" id="cfgTlsInsecure"> Allow self-signed internal TLS certs</label>
+
         <div class="row-2">
           <input id="cfgAdapterId" placeholder="Adapter ID" value="custom_api_node">
           <input id="cfgLayer" type="number" min="1" max="7" value="7" title="Layer">
@@ -103,7 +118,17 @@
   <main>
     <header>
       <div><strong>AgentNeo</strong> <span style="color:var(--muted);font-size:13px">Grab None, Watch Everyone</span></div>
-      <span class="badge" id="statusBadge">Deterministic Core Ready</span>
+      <div class="auth-bar">
+        <span class="badge" id="authBadge">Auth: Checking...</span>
+        <input id="userApiToken" type="password" placeholder="User API Token (X-AgentNeo-Key)" style="width:190px" />
+        <select id="userClearance" title="Clearance when locking">
+          <option value="restricted">Restricted</option>
+          <option value="internal">Internal</option>
+          <option value="public">Public</option>
+        </select>
+        <button id="btnUserAuth" onclick="applyOrLockUserToken()">Use / Lock Token</button>
+        <span class="badge" id="statusBadge">Deterministic Core Ready</span>
+      </div>
     </header>
 
     <div class="ask-bar">
@@ -126,7 +151,7 @@
 
     <div class="content">
       <div class="card" id="summaryCard">
-        <div id="summaryText" style="font-size:14px">Select any Company Binding Profile or bind your own internal HTTP API URL/port, then click <strong>Run Loop</strong>.</div>
+        <div id="summaryText" style="font-size:14px">Select any Company Binding Profile or bind your own authenticated internal HTTP API URL/port, then click <strong>Run Loop</strong>.</div>
         <div id="clarifyBox" class="chips" style="margin-top:10px"></div>
         <div id="routeBox" style="margin-top:10px"></div>
       </div>
@@ -149,9 +174,92 @@
   </main>
 
 <script>
+let serverAuthEnabled = false;
+
+function getSavedToken() {
+  return sessionStorage.getItem('agentneo_api_token') || '';
+}
+
+async function apiFetch(url, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  const tok = getSavedToken();
+  if (tok) headers['X-AgentNeo-Key'] = tok;
+  const res = await fetch(url, Object.assign({}, options, { headers }));
+  if (res.status === 401) {
+    serverAuthEnabled = true;
+    document.getElementById('authBadge').textContent = 'Auth Required (401)';
+    document.getElementById('authBadge').className = 'badge warn';
+    document.getElementById('summaryText').innerHTML =
+      '<strong style="color:var(--warn)">401 Unauthorized:</strong> Enter your User API Token in the top bar and click <strong>Use / Lock Token</strong>.';
+  }
+  return res;
+}
+
+function renderAuthInputs() {
+  const kind = document.getElementById('cfgAuthType').value;
+  const box = document.getElementById('outboundAuthFields');
+  if (kind === 'bearer') {
+    box.innerHTML = `<input id="authBearerToken" type="password" placeholder="Bearer / JWT Token">`;
+  } else if (kind === 'api_key_header') {
+    box.innerHTML = `<div class="row-2"><input id="authKeyHeader" placeholder="Header (e.g. X-API-Key)" value="X-API-Key"><input id="authKeyVal" type="password" placeholder="API Key Value"></div>`;
+  } else if (kind === 'basic') {
+    box.innerHTML = `<div class="row-2"><input id="authBasicUser" placeholder="Username"><input id="authBasicPass" type="password" placeholder="Password"></div>`;
+  } else if (kind === 'oauth2_client_credentials') {
+    box.innerHTML = `
+      <input id="authOAuthUrl" placeholder="OAuth2 Token URL">
+      <div class="row-2"><input id="authOAuthId" placeholder="Client ID"><input id="authOAuthSecret" type="password" placeholder="Client Secret"></div>
+      <input id="authOAuthScope" placeholder="Scope (optional)">`;
+  } else if (kind === 'query_param') {
+    box.innerHTML = `<div class="row-2"><input id="authParamName" placeholder="Param (e.g. api_key)" value="api_key"><input id="authParamVal" type="password" placeholder="API Key"></div>`;
+  } else {
+    box.innerHTML = '';
+  }
+}
+
+function buildOutboundAuth() {
+  const kind = document.getElementById('cfgAuthType').value;
+  if (kind === 'bearer') return { auth_type: 'bearer', token: document.getElementById('authBearerToken').value };
+  if (kind === 'api_key_header') return { auth_type: 'api_key_header', header_name: document.getElementById('authKeyHeader').value, api_key: document.getElementById('authKeyVal').value };
+  if (kind === 'basic') return { auth_type: 'basic', username: document.getElementById('authBasicUser').value, password: document.getElementById('authBasicPass').value };
+  if (kind === 'oauth2_client_credentials') return { auth_type: 'oauth2_client_credentials', token_url: document.getElementById('authOAuthUrl').value, client_id: document.getElementById('authOAuthId').value, client_secret: document.getElementById('authOAuthSecret').value, scope: document.getElementById('authOAuthScope').value || null };
+  if (kind === 'query_param') return { auth_type: 'query_param', param_name: document.getElementById('authParamName').value, api_key: document.getElementById('authParamVal').value };
+  return { auth_type: 'none' };
+}
+
+async function applyOrLockUserToken() {
+  const tok = document.getElementById('userApiToken').value.trim();
+  if (!tok) return;
+  sessionStorage.setItem('agentneo_api_token', tok);
+  if (!serverAuthEnabled) {
+    const clr = document.getElementById('userClearance').value;
+    await apiFetch('/api/auth/configure', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: tok, user_id: 'gui-admin', clearance: clr })
+    });
+  }
+  await refreshState();
+  await refreshAudit();
+}
+
 async function refreshState() {
-  const res = await fetch('/api/state');
+  const res = await apiFetch('/api/state');
+  if (!res.ok) return;
   const data = await res.json();
+  serverAuthEnabled = !!data.auth_enabled;
+  const authBadge = document.getElementById('authBadge');
+  if (serverAuthEnabled) {
+    authBadge.textContent = `Auth: ${data.current_user.user_id} (${data.current_user.clearance})`;
+    authBadge.className = 'badge locked';
+  } else {
+    authBadge.textContent = `Open Local (${data.current_user.clearance})`;
+    authBadge.className = 'badge';
+  }
+  const sumEl = document.getElementById('summaryText');
+  if (sumEl.textContent.includes('401 Unauthorized')) {
+    sumEl.innerHTML = 'Authenticated. Select any Company Binding Profile or bind an internal HTTP API, then click <strong>Run Loop</strong>.';
+  }
+
   const sel = document.getElementById('profileSelect');
   sel.innerHTML = '';
   data.profiles.forEach(p => {
@@ -162,7 +270,7 @@ async function refreshState() {
     sel.appendChild(opt);
   });
   sel.onchange = async () => {
-    await fetch('/api/profile', {
+    await apiFetch('/api/profile', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ profile_id: sel.value })
     });
@@ -171,29 +279,24 @@ async function refreshState() {
 
   const list = document.getElementById('adapterList');
   list.innerHTML = data.adapters.map(a =>
-    `<div class="node-pill ${a.active ? 'node-active' : 'node-dormant'}">L${a.layer} ${a.adapter_id} (${a.kind})</div>`
+    `<div class="node-pill ${a.active ? 'node-active' : 'node-dormant'}">L${a.layer} ${a.adapter_id} (${a.kind}${a.auth_mode && a.auth_mode !== 'none' ? ' · ' + a.auth_mode : ''})</div>`
   ).join('');
-}
-
-function parseHeadersInput() {
-  const raw = document.getElementById('cfgAuth').value.trim();
-  if (!raw || !raw.includes(':')) return {};
-  const idx = raw.indexOf(':');
-  return { [raw.slice(0, idx).trim()]: raw.slice(idx + 1).trim() };
 }
 
 async function probeCustomApi() {
   const statusEl = document.getElementById('probeStatus');
-  statusEl.textContent = 'Probing endpoint...';
-  const res = await fetch('/api/probe', {
+  statusEl.textContent = 'Probing authenticated endpoint...';
+  const res = await apiFetch('/api/probe', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({
       url: document.getElementById('cfgUrl').value,
       method: document.getElementById('cfgMethod').value,
-      headers: parseHeadersInput(),
+      auth: buildOutboundAuth(),
+      tls_insecure_skip_verify: document.getElementById('cfgTlsInsecure').checked,
       response_path: document.getElementById('cfgRespPath').value || null
     })
   });
+  if (!res.ok) { statusEl.textContent = `HTTP ${res.status}`; return; }
   const data = await res.json();
   if (data.ok) {
     statusEl.textContent = `OK (${data.latency_ms}ms, ${data.row_count} rows): ${data.fields.join(', ')}`;
@@ -208,7 +311,7 @@ async function quickAsk(q, pid) {
   document.getElementById('questionInput').value = q;
   if (pid) {
     document.getElementById('profileSelect').value = pid;
-    await fetch('/api/profile', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({profile_id:pid}) });
+    await apiFetch('/api/profile', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({profile_id:pid}) });
   }
   showTab('proofs', document.querySelector('.tab'));
   askAgent();
@@ -218,20 +321,22 @@ async function askAgent() {
   const q = document.getElementById('questionInput').value;
   const mode = document.getElementById('modeSelect').value;
   const profile_id = document.getElementById('profileSelect').value;
-  const res = await fetch('/api/ask', {
+  const res = await apiFetch('/api/ask', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({ question: q, mode, profile_id })
   });
+  if (!res.ok) return;
   renderResponse(await res.json());
   refreshState();
   refreshAudit();
 }
 
 async function sendClarify(slot, value) {
-  const res = await fetch('/api/clarify', {
+  const res = await apiFetch('/api/clarify', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({ slot, value })
   });
+  if (!res.ok) return;
   renderResponse(await res.json());
   refreshState();
   refreshAudit();
@@ -254,7 +359,8 @@ async function bindCustomApi() {
     adapter_id: document.getElementById('cfgAdapterId').value,
     url: document.getElementById('cfgUrl').value,
     method: document.getElementById('cfgMethod').value,
-    headers: parseHeadersInput(),
+    auth: buildOutboundAuth(),
+    tls_insecure_skip_verify: document.getElementById('cfgTlsInsecure').checked,
     response_path: document.getElementById('cfgRespPath').value || null,
     layer: parseInt(document.getElementById('cfgLayer').value, 10) || 7,
     archetype: document.getElementById('cfgArchetype').value,
@@ -263,7 +369,8 @@ async function bindCustomApi() {
     tolerances,
     allowed_states
   };
-  await fetch('/api/bindings', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+  const res = await apiFetch('/api/bindings', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+  if (!res.ok) return;
   await refreshState();
   document.getElementById('statusBadge').textContent = `Bound ${payload.adapter_id}`;
 }
@@ -311,7 +418,8 @@ function renderResponse(r) {
 }
 
 async function refreshAudit() {
-  const [aRes, mRes] = await Promise.all([fetch('/api/audit'), fetch('/api/misses')]);
+  const [aRes, mRes] = await Promise.all([apiFetch('/api/audit'), apiFetch('/api/misses')]);
+  if (!aRes.ok || !mRes.ok) return;
   const aData = await aRes.json();
   const mData = await mRes.json();
   document.getElementById('tab-audit').innerHTML = `<pre>${JSON.stringify({ audit: aData.entries, miss_queue: mData.misses }, null, 2)}</pre>`;
@@ -325,6 +433,8 @@ function showTab(name, btn) {
   btn.classList.add('active');
 }
 
+document.getElementById('userApiToken').value = getSavedToken();
+renderAuthInputs();
 refreshState();
 refreshAudit();
 </script>

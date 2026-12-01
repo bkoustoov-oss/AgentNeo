@@ -1,4 +1,5 @@
-use agentneo::gui::{build_router, SharedSupervisor};
+use agentneo::auth::AuthRegistry;
+use agentneo::gui::{build_router_with_auth, SharedSupervisor};
 use agentneo::supervisor::Supervisor;
 use agentneo::types::{Clearance, ReasoningMode};
 use clap::{Parser, Subcommand};
@@ -21,6 +22,12 @@ enum Commands {
         port: u16,
         #[arg(long, default_value_t = false)]
         open: bool,
+        /// Enable inbound API authentication with an admin Bearer/X-AgentNeo-Key token (also reads AGENTNEO_API_KEY)
+        #[arg(long)]
+        api_token: Option<String>,
+        /// Role-mapped tokens: token:user_id:clearance (public|internal|restricted), repeatable or AGENTNEO_TOKENS env
+        #[arg(long)]
+        role_token: Vec<String>,
     },
     /// Run a single deterministic question from the CLI
     Ask {
@@ -36,11 +43,18 @@ enum Commands {
 async fn main() {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Gui { port, open } => {
+        Commands::Gui {
+            port,
+            open,
+            api_token,
+            role_token,
+        } => {
+            let auth = AuthRegistry::from_env_and_args(api_token, role_token);
             let sup: SharedSupervisor = Arc::new(Mutex::new(Supervisor::new(Some("worm_audit.jsonl".into()))));
-            let app = build_router(sup);
+            let auth_mode = if auth.enabled { "ENABLED (Token + Clearance enforced)" } else { "LOCAL-DEV (unlockable in GUI or via --api-token)" };
+            let app = build_router_with_auth(sup, auth);
             let addr = SocketAddr::from(([127, 0, 0, 1], port));
-            println!("AgentNeo GUI running at http://{}", addr);
+            println!("AgentNeo GUI running at http://{} | Inbound API Auth: {}", addr, auth_mode);
             if open {
                 #[cfg(target_os = "windows")]
                 let _ = std::process::Command::new("cmd").args(["/C", "start", &format!("http://{}", addr)]).spawn();

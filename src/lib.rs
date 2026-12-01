@@ -1,5 +1,6 @@
 pub mod adapters;
 pub mod archetypes;
+pub mod auth;
 pub mod context_tree;
 pub mod gui;
 pub mod ir;
