@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentNeo — Deterministic Control &amp; Reasoning Pane</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+    --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+  aside { width: 320px; background: var(--panel); border-right: 1px solid var(--border); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+  main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; align-items: center; justify-content: space-between; }
+  .badge { font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--accent); }
+  .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 8px; }
+  select, input, button { background: #0d1117; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 13px; min-width: 0; }
+  button { cursor: pointer; background: #21262d; font-weight: 600; }
+  button.primary { background: #1f6feb; border-color: #388bfd; }
+  button:hover { filter: brightness(1.12); }
+  .ask-bar { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+  .ask-row { display: flex; gap: 8px; }
+  .ask-row input { flex: 1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #21262d; border: 1px solid var(--border); cursor: pointer; }
+  .chip:hover { border-color: var(--accent); }
+  .content { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+  .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 10px; }
+  .tab { background: transparent; border: none; color: var(--muted); padding: 4px 8px; cursor: pointer; }
+  .tab.active { color: var(--accent); border-bottom: 2px solid var(--accent); border-radius: 0; }
+  .proof { border-left: 3px solid var(--bad); padding: 8px 12px; background: #0d1117; border-radius: 4px; margin-bottom: 8px; font-size: 13px; }
+  .node-pill { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 4px; margin: 2px; border: 1px solid var(--border); }
+  .node-active { border-color: var(--ok); color: var(--ok); }
+  .node-dormant { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); }
+  pre { background: #0d1117; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; margin: 0; }
+  .form-col { display: flex; flex-direction: column; gap: 6px; }
+</style>
+</head>
+<body>
+  <aside>
+    <div>
+      <div class="section-title">Company Binding Profile</div>
+      <select id="profileSelect" style="width:100%"></select>
+    </div>
+
+    <div>
+      <div class="section-title">Connect Internal Debug API (Zero-Copy)</div>
+      <div class="form-col">
+        <input id="cfgProfileId" placeholder="Profile ID (e.g. my_corp)" value="custom_api">
+        <input id="cfgCompany" placeholder="Company Name" value="Internal Debug Service">
+        <input id="cfgAdapterId" placeholder="Adapter ID" value="internal_debug_api">
+        <input id="cfgUrl" placeholder="http://127.0.0.1:9000/debug/events">
+        <div style="display:flex;gap:6px">
+          <input id="cfgLayer" type="number" min="1" max="7" value="7" style="width:70px" title="Layer">
+          <select id="cfgArchetype" style="flex:1">
+            <option value="baseline_envelope">Baseline Envelope</option>
+            <option value="state_lifecycle">State Lifecycle</option>
+            <option value="flow_conservation">Flow Conservation</option>
+            <option value="space_time_continuity">Space-Time</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:6px">
+          <input id="cfgEntity" placeholder="Entity field" value="entity" style="flex:1">
+          <input id="cfgMetric" placeholder="Metric/State" value="value" style="flex:1">
+        </div>
+        <button id="btnBind" onclick="bindCustomApi()">Bind &amp; Activate API</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">Context Tree &amp; Adapters</div>
+      <div id="adapterList"></div>
+    </div>
+  </aside>
+
+  <main>
+    <header>
+      <div><strong>AgentNeo</strong> <span style="color:var(--muted);font-size:13px">Grab None, Watch Everyone</span></div>
+      <span class="badge" id="statusBadge">Deterministic Core Ready</span>
+    </header>
+
+    <div class="ask-bar">
+      <div class="ask-row">
+        <select id="modeSelect">
+          <option value="anomaly">Anomaly / Otto-Cycle Mode</option>
+          <option value="audit">Audit / Trace Mode</option>
+        </select>
+        <input id="questionInput" placeholder="Ask a deterministic question (e.g. Check anomalies in network traffic)..." value="Check anomalies in network traffic" />
+        <button class="primary" id="btnAsk" onclick="askAgent()">Run Loop</button>
+      </div>
+      <div class="chips" id="presetChips">
+        <span class="chip" onclick="quickAsk('Check anomalies in network traffic', 'network_osi')">Network OSI Anomalies</span>
+        <span class="chip" onclick="quickAsk('Check anomalies for 10.4.2.19', 'network_osi')">Drill-Down 10.4.2.19</span>
+        <span class="chip" onclick="quickAsk('Check delivery order anomalies', 'logistics_cdr')">Logistics / Space-Time</span>
+        <span class="chip" onclick="quickAsk('Audit trace for ORD-102', 'logistics_cdr')">Audit ORD-102</span>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="card" id="summaryCard">
+        <div id="summaryText" style="font-size:14px">Select a Company Binding Profile and click <strong>Run Loop</strong>.</div>
+        <div id="clarifyBox" class="chips" style="margin-top:10px"></div>
+        <div id="routeBox" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card">
+        <div class="tabs">
+          <button class="tab active" onclick="showTab('proofs', this)">Proof Chains</button>
+          <button class="tab" onclick="showTab('rows', this)">Observed Data</button>
+          <button class="tab" onclick="showTab('trace', this)">Parse &amp; IR Trace</button>
+          <button class="tab" onclick="showTab('audit', this)">WORM Audit Log</button>
+        </div>
+        <div id="tab-proofs"></div>
+        <div id="tab-rows" style="display:none"></div>
+        <div id="tab-trace" style="display:none"></div>
+        <div id="tab-audit" style="display:none"></div>
+      </div>
+    </div>
+  </main>
+
+<script>
+let lastResp = null;
+
+async function refreshState() {
+  const res = await fetch('/api/state');
+  const data = await res.json();
+  const sel = document.getElementById('profileSelect');
+  sel.innerHTML = '';
+  data.profiles.forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.profile_id;
+    opt.textContent = `${p.company_name} (${p.profile_id})`;
+    if (p.profile_id === data.active_profile_id) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  sel.onchange = async () => {
+    await fetch('/api/profile', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ profile_id: sel.value })
+    });
+    refreshState();
+  };
+
+  const list = document.getElementById('adapterList');
+  list.innerHTML = data.adapters.map(a =>
+    `<div class="node-pill ${a.active ? 'node-active' : 'node-dormant'}">L${a.layer} ${a.adapter_id} (${a.kind})</div>`
+  ).join('');
+}
+
+async function quickAsk(q, pid) {
+  document.getElementById('questionInput').value = q;
+  if (pid) {
+    document.getElementById('profileSelect').value = pid;
+    await fetch('/api/profile', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({profile_id:pid}) });
+  }
+  showTab('proofs', document.querySelector('.tab'));
+  askAgent();
+}
+
+async function askAgent() {
+  const q = document.getElementById('questionInput').value;
+  const mode = document.getElementById('modeSelect').value;
+  const profile_id = document.getElementById('profileSelect').value;
+  const res = await fetch('/api/ask', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ question: q, mode, profile_id })
+  });
+  renderResponse(await res.json());
+  refreshState();
+  refreshAudit();
+}
+
+async function sendClarify(slot, value) {
+  const res = await fetch('/api/clarify', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ slot, value })
+  });
+  renderResponse(await res.json());
+  refreshState();
+  refreshAudit();
+}
+
+async function bindCustomApi() {
+  const payload = {
+    profile_id: document.getElementById('cfgProfileId').value,
+    company_name: document.getElementById('cfgCompany').value,
+    adapter_id: document.getElementById('cfgAdapterId').value,
+    url: document.getElementById('cfgUrl').value,
+    layer: parseInt(document.getElementById('cfgLayer').value, 10) || 7,
+    archetype: document.getElementById('cfgArchetype').value,
+    entity_field: document.getElementById('cfgEntity').value,
+    metric_or_state_field: document.getElementById('cfgMetric').value
+  };
+  await fetch('/api/bindings', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+  await refreshState();
+  document.getElementById('statusBadge').textContent = `Bound ${payload.adapter_id}`;
+}
+
+function renderResponse(r) {
+  lastResp = r;
+  const sum = document.getElementById('summaryText');
+  const clar = document.getElementById('clarifyBox');
+  const route = document.getElementById('routeBox');
+  clar.innerHTML = '';
+  route.innerHTML = '';
+
+  if (r.status === 'clarify') {
+    sum.innerHTML = `<strong>Clarify (${r.trace_id}):</strong> ${r.prompt}`;
+    clar.innerHTML = r.options.map(o => `<span class="chip" onclick="sendClarify('${o.slot}','${o.value}')">${o.label}</span>`).join('');
+  } else if (r.status === 'reject') {
+    sum.innerHTML = `<strong>Rejected (${r.trace_id}):</strong> ${r.reason}<br><span style="color:var(--muted)">Try: ${r.nearest_capabilities.join(' | ')}</span>`;
+  } else {
+    sum.innerHTML = `<strong>[${r.trace_id}]</strong> ${r.summary}`;
+    route.innerHTML =
+      r.routed_nodes.map(n => `<span class="node-pill node-active">Routed: ${n}</span>`).join('') +
+      r.dormant_nodes.slice(0, 6).map(n => `<span class="node-pill node-dormant">Dormant: ${n}</span>`).join('');
+  }
+
+  const proofsEl = document.getElementById('tab-proofs');
+  if (r.proofs && r.proofs.length) {
+    proofsEl.innerHTML = r.proofs.map(p =>
+      `<div class="proof"><strong>[Layer ${p.layer} | ${p.entity}] ${p.conclusion}</strong><br>Ideal: ${p.premise_ideal}<br>Observed: ${p.premise_observed}<br>Rule: <code>${p.rule}</code></div>`
+    ).join('');
+  } else {
+    proofsEl.innerHTML = '<div style="color:var(--muted);font-size:13px">No anomaly proofs emitted for this query.</div>';
+  }
+
+  const rowsEl = document.getElementById('tab-rows');
+  if (r.rows && r.rows.length) {
+    const cols = [...new Set(r.rows.flatMap(Object.keys))];
+    rowsEl.innerHTML = `<table><thead><tr>${cols.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>` +
+      r.rows.map(row => `<tr>${cols.map(c=>`<td>${row[c] ?? ''}</td>`).join('')}</tr>`).join('') +
+      `</tbody></table>`;
+  } else {
+    rowsEl.innerHTML = '<div style="color:var(--muted);font-size:13px">No rows.</div>';
+  }
+
+  document.getElementById('tab-trace').innerHTML = `<pre>${JSON.stringify(r.trace || [], null, 2)}</pre>`;
+}
+
+async function refreshAudit() {
+  const res = await fetch('/api/audit');
+  const data = await res.json();
+  document.getElementById('tab-audit').innerHTML = `<pre>${JSON.stringify(data.entries, null, 2)}</pre>`;
+}
+
+function showTab(name, btn) {
+  ['proofs','rows','trace','audit'].forEach(t => {
+    document.getElementById('tab-'+t).style.display = (t === name) ? 'block' : 'none';
+  });
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+refreshState();
+refreshAudit();
+</script>
+</body>
+</html>

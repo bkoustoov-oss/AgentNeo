@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentNeo Adapter Protocol v1",
+  "description": "Language-agnostic JSON-RPC / HTTP contract between AgentNeo Supervisor and Edge Adapters (Rust, Python, Erlang, Go).",
+  "methods": {
+    "describe_index": {
+      "request": { "adapter_id": "string" },
+      "response": {
+        "adapter_id": "string",
+        "kind": "api_bridge | sql | graph | stream | custom",
+        "layer": "integer (optional OSI/hierarchy level)",
+        "trust_level": "verified | internal | untrusted",
+        "concepts": ["string"],
+        "fields": [
+          { "name": "string", "data_type": "string", "clearance": "public | internal | restricted" }
+        ],
+        "supports_pushdown": ["filter", "aggregate", "window"]
+      }
+    },
+    "query_slice": {
+      "request": {
+        "trace_id": "string",
+        "entity_filter": "object (optional)",
+        "window_minutes": "integer (optional)",
+        "limit": "integer"
+      },
+      "response": {
+        "adapter_id": "string",
+        "rows": ["object"],
+        "exec_ms": "integer",
+        "truncated": "boolean"
+      }
+    },
+    "health": {
+      "request": {},
+      "response": { "status": "ok | degraded | down", "latency_ms": "integer" }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "agentneo"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic, zero-copy, company-agile NLU & anomaly reasoning supervisor ('Grab none, watch everyone')"
+license = "AGPL-2.0"
+repository = "https://github.com/Koustoov/AgentNeo"
+keywords = ["nlu", "deterministic", "observability", "anomaly-detection", "agent"]
+categories = ["command-line-utilities", "web-programming::http-server", "database"]
+
+[dependencies]
+axum = "0.7"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.6", features = ["derive"] }
+regex = "1.13"
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.54", features = ["full"] }
+tower-http = { version = "0.6", features = ["cors"] }
