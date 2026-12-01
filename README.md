@@ -24,6 +24,12 @@
 
 ---
 
+## Documentation & SOP
+
+- **[Standard Operating Procedure (SOP.md)](SOP.md)** — Step-by-step operator guide covering installation, securing AgentNeo with RBAC tokens, connecting authenticated corporate APIs, running Otto-Cycle checks, and troubleshooting.
+
+---
+
 ## Quick Install & Run (Windows / Linux / macOS)
 
 ### Windows (PowerShell)
