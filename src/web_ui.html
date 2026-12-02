@@ -3,336 +3,571 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AgentNeo — Deterministic Reasoning Workspace</title>
+<title>AgentNeo — Deterministic Observability &amp; Reasoning Console</title>
 <style>
   :root {
-    --bg: #0b0f17; --surface: #121824; --surface-2: #182030; --border: #263145;
-    --text: #eef2f8; --muted: #8e9bb3; --accent: #4f8cff; --accent-soft: rgba(79,140,255,0.14);
-    --ok: #2ecc71; --ok-soft: rgba(46,204,113,0.12);
-    --warn: #f1c40f; --bad: #ff5c5c; --bad-soft: rgba(255,92,92,0.10);
-    --purple: #b388ff; --purple-soft: rgba(179,136,255,0.12);
-    --radius: 12px;
+    --bg: #09090b;
+    --surface: #0f1014;
+    --surface-2: #16181f;
+    --surface-3: #1e2029;
+    --border: #232632;
+    --border-strong: #323646;
+    --text: #f4f4f5;
+    --text-2: #a1a1aa;
+    --muted: #71717a;
+    --accent: #6366f1;
+    --accent-soft: rgba(99, 102, 241, 0.12);
+    --ok: #10b981;
+    --ok-soft: rgba(16, 185, 129, 0.12);
+    --warn: #f59e0b;
+    --warn-soft: rgba(245, 158, 11, 0.12);
+    --bad: #f43f5e;
+    --bad-soft: rgba(244, 63, 94, 0.10);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
+
   * { box-sizing: border-box; }
-  body {
-    margin: 0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column;
-  }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  body { display: flex; overflow: hidden; }
 
-  .topbar {
-    height: 60px; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; justify-content: space-between; gap: 16px; position: sticky; top: 0; z-index: 10;
-  }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
-  .brand-name { font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
-  .brand-sub { color: var(--muted); font-size: 12px; }
+  /* Scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
 
-  .nav-pills { display: flex; gap: 4px; background: var(--bg); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
+  /* Left Navigation Rail */
+  .rail {
+    width: 244px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; justify-content: space-between; padding: 16px 12px;
+  }
+  .rail-top { display: flex; flex-direction: column; gap: 20px; overflow-y: auto; }
+  .brand { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; }
+  .brand-left { display: flex; align-items: center; gap: 9px; }
+  .brand-mark {
+    width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--border-strong);
+    background: linear-gradient(135deg, #181a24, #09090b); display: flex; align-items: center; justify-content: center;
+  }
+  .brand-mark-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text); }
+  .brand-title { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; }
+  .brand-ver { font-family: var(--mono); font-size: 10px; color: var(--muted); border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px; }
+
+  .rail-label {
+    font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--muted); padding: 0 8px; margin-bottom: 6px;
+  }
+  .nav-list { display: flex; flex-direction: column; gap: 2px; }
   .nav-btn {
-    background: transparent; border: none; color: var(--muted); padding: 7px 12px; border-radius: 7px;
-    font-size: 13px; font-weight: 500; cursor: pointer; transition: all .15s;
+    display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px; border-radius: 7px;
+    border: 1px solid transparent; background: transparent; color: var(--text-2);
+    font-size: 13px; font-weight: 500; cursor: pointer; text-align: left; transition: all .12s;
   }
-  .nav-btn:hover { color: var(--text); }
-  .nav-btn.active { background: var(--accent-soft); color: var(--accent); }
+  .nav-btn svg { width: 15px; height: 15px; opacity: 0.72; flex-shrink: 0; }
+  .nav-btn:hover { background: var(--surface-2); color: var(--text); }
+  .nav-btn.active { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+  .nav-btn.active svg { opacity: 1; color: var(--accent); }
+  .nav-count { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 
-  .top-actions { display: flex; align-items: center; gap: 10px; }
-  .pill {
-    font-size: 12px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border);
-    background: var(--surface-2); color: var(--muted); display: inline-flex; align-items: center; gap: 6px;
+  .domain-list { display: flex; flex-direction: column; gap: 2px; }
+  .domain-item {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 7px;
+    border: 1px solid transparent; background: transparent; color: var(--text-2);
+    font-size: 12px; font-weight: 500; cursor: pointer; text-align: left; transition: all .12s;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .pill.ok { border-color: rgba(46,204,113,0.4); color: var(--ok); background: var(--ok-soft); }
-  .pill.warn { border-color: rgba(241,196,15,0.5); color: var(--warn); }
+  .domain-item:hover { background: var(--surface-2); color: var(--text); }
+  .domain-item.active { background: var(--accent-soft); border-color: rgba(99,102,241,0.3); color: var(--text); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.bad { background: var(--bad); }
+  .dot.accent { background: var(--accent); }
 
-  .container { width: 100%; max-width: 1060px; margin: 0 auto; padding: 28px 24px 60px; flex: 1; }
-  .view { display: none; flex-direction: column; gap: 20px; }
+  .rail-footer { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .sec-btn {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg);
+    color: var(--text-2); font-size: 12px; cursor: pointer;
+  }
+  .sec-btn:hover { border-color: var(--border-strong); color: var(--text); }
+
+  /* Main Shell */
+  .shell { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+  .topbar {
+    height: 52px; flex-shrink: 0; border-bottom: 1px solid var(--border); background: var(--bg);
+    padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; }
+  .crumbs strong { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+  .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; white-space: nowrap; }
+
+  .segmented {
+    display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 2px; flex-shrink: 0;
+  }
+  .seg-btn {
+    background: transparent; border: none; color: var(--muted); font-size: 12px; font-weight: 500;
+    padding: 5px 10px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+  }
+  .seg-btn.active { background: var(--surface-3); color: var(--text); }
+
+  /* Content Canvas */
+  .canvas { flex: 1; overflow-y: auto; padding: 24px; }
+  .view { display: none; max-width: 1120px; margin: 0 auto; flex-direction: column; gap: 18px; }
   .view.active { display: flex; }
 
-  input, select, button {
-    font-family: inherit; font-size: 13px; border-radius: 9px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--text); padding: 10px 12px; min-width: 0;
+  /* Controls */
+  input, select, button { font-family: inherit; font-size: 13px; color: var(--text); min-width: 0; }
+  input, select {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 8px 11px;
+    transition: border-color .12s;
   }
   input:focus, select:focus { outline: none; border-color: var(--accent); }
-  button { cursor: pointer; background: var(--surface-2); font-weight: 600; transition: filter .15s, border-color .15s; }
-  button:hover { border-color: #3d4f6e; filter: brightness(1.08); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.sm { padding: 6px 12px; font-size: 12px; border-radius: 7px; }
-
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
-  .card-title { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
-  .card-desc { font-size: 12px; color: var(--muted); margin: 0 0 14px; }
-
-  .domain-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .domain-chips { display: flex; gap: 8px; flex-wrap: wrap; }
-  .domain-chip {
-    padding: 7px 13px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
-    color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+  .btn {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; padding: 8px 13px;
+    font-size: 12px; font-weight: 500; cursor: pointer; transition: all .12s; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0;
   }
-  .domain-chip.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-
-  .ask-box {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px;
-    display: flex; flex-direction: column; gap: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.25);
+  .btn:hover { border-color: var(--border-strong); background: var(--surface-3); }
+  .btn-primary {
+    background: var(--text); color: var(--bg); border: 1px solid var(--text); font-weight: 600;
   }
-  .ask-row { display: flex; gap: 10px; align-items: center; }
-  .ask-row input { flex: 1; font-size: 14px; padding: 12px 14px; border-radius: 10px; }
-  .examples { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .ex-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .btn-primary:hover { opacity: 0.9; background: var(--text); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+  /* Command Bar */
+  .cmd-wrap {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .cmd-row { display: flex; gap: 8px; align-items: center; }
+  .cmd-input-box {
+    flex: 1; display: flex; align-items: center; gap: 8px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 8px; padding: 2px 10px;
+  }
+  .cmd-input-box:focus-within { border-color: var(--accent); }
+  .cmd-input-box input { border: none; flex: 1; padding: 9px 2px; font-size: 14px; background: transparent; }
+  .kbd {
+    font-family: var(--mono); font-size: 10px; color: var(--muted); border: 1px solid var(--border);
+    padding: 2px 6px; border-radius: 4px; background: var(--surface);
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .chip {
-    font-size: 12px; padding: 5px 11px; border-radius: 999px; background: var(--surface-2);
-    border: 1px solid var(--border); color: var(--text); cursor: pointer;
+    font-size: 12px; color: var(--text-2); background: transparent; border: 1px solid var(--border);
+    padding: 4px 10px; border-radius: 6px; cursor: pointer; transition: all .12s;
   }
-  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chip:hover { border-color: var(--border-strong); color: var(--text); background: var(--surface-2); }
 
-  .root-card {
-    border: 1px solid rgba(179,136,255,0.35); border-left: 4px solid var(--purple);
-    background: var(--purple-soft); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px;
+  /* KPI Strip */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 12px 14px;
   }
-  .proof-card {
-    border: 1px solid rgba(255,92,92,0.28); border-left: 4px solid var(--bad);
-    background: var(--bad-soft); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px;
+  .kpi-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .kpi-val { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .kpi-mono { font-family: var(--mono); font-size: 14px; }
+
+  /* Panels */
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+  .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .panel-title { font-size: 14px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .panel-sub { font-size: 12px; color: var(--muted); margin: 3px 0 0; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .tab {
+    background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+    padding: 8px 12px; font-size: 12px; font-weight: 500; cursor: pointer; margin-bottom: -1px;
   }
-  .proof-head { font-weight: 600; font-size: 14px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; font-size: 12px; }
-  .proof-box { background: rgba(11,15,23,0.65); padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); }
-  .proof-box span { display: block; color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); border-bottom-color: var(--text); }
 
-  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; flex-wrap: wrap; }
-  .tab { background: transparent; border: none; color: var(--muted); padding: 6px 12px; border-radius: 7px; font-size: 12px; cursor: pointer; }
-  .tab.active { background: var(--surface-2); color: var(--text); }
+  /* Causal & Proof Cards */
+  .causal-card {
+    border: 1px solid var(--border); border-left: 3px solid var(--accent); background: var(--bg);
+    border-radius: 8px; padding: 14px 16px; margin-bottom: 10px;
+  }
+  .dev-card {
+    border: 1px solid var(--border); border-left: 3px solid var(--bad); background: var(--bg);
+    border-radius: 8px; padding: 12px 14px; margin-bottom: 8px;
+  }
+  .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .card-headline { font-size: 13px; font-weight: 600; }
+  .tag {
+    font-family: var(--mono); font-size: 11px; color: var(--text-2); background: var(--surface-2);
+    border: 1px solid var(--border); padding: 2px 7px; border-radius: 4px; white-space: nowrap; flex-shrink: 0;
+  }
+  .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+  .kv { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45; }
+  .kv-k { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 3px; }
 
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  /* Tables & Code */
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-weight: 600; }
-  pre { background: var(--bg); padding: 12px; border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; font-size: 12px; margin: 0; }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  pre {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+    font-family: var(--mono); font-size: 12px; overflow-x: auto; margin: 0; color: var(--text-2); line-height: 1.5;
+    white-space: pre-wrap; word-break: break-word;
+  }
 
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  /* Wizard Split */
+  .split-2 { display: grid; grid-template-columns: 1.35fr 0.9fr; gap: 16px; align-items: start; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .field { display: flex; flex-direction: column; gap: 5px; }
-  .field label { font-size: 12px; color: var(--muted); font-weight: 500; }
-  .step-badge {
-    display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft);
-    color: var(--accent); align-items: center; justify-content: center; font-size: 12px; font-weight: 700; margin-right: 6px;
+  .field label { font-size: 11px; color: var(--text-2); font-weight: 500; }
+  .conn-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+  .conn-card {
+    border: 1px solid var(--border); background: var(--bg); border-radius: 8px; padding: 10px;
+    cursor: pointer; text-align: left; transition: all .12s;
   }
+  .conn-card:hover { border-color: var(--border-strong); }
+  .conn-card.active { border-color: var(--accent); background: var(--accent-soft); }
+  .conn-card strong { display: block; font-size: 12px; margin-bottom: 2px; }
+  .conn-card span { font-size: 11px; color: var(--muted); }
 
-  .sa-item {
-    border: 1px solid var(--border); background: var(--bg); border-radius: 10px; padding: 12px 14px;
-    display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap;
+  /* Topology Layers */
+  .layer-row {
+    display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--bg); margin-bottom: 8px; flex-wrap: wrap;
   }
+  .layer-badge { font-family: var(--mono); font-size: 11px; color: var(--muted); width: 34px; flex-shrink: 0; }
+  .node-pill {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 9px;
+    border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+  }
+  .node-pill.active { border-color: rgba(16,185,129,0.4); color: var(--text); background: var(--ok-soft); }
 
+  /* Modal & Toast */
   .modal-backdrop {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none;
-    align-items: center; justify-content: center; z-index: 50; padding: 16px;
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72); backdrop-filter: blur(2px);
+    display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px;
   }
   .modal-backdrop.open { display: flex; }
-  .modal { width: 100%; max-width: 440px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+  .modal {
+    width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; background: var(--surface-3); border: 1px solid var(--border-strong);
+    color: var(--text); padding: 10px 14px; border-radius: 8px; font-size: 12px; z-index: 60;
+    opacity: 0; transform: translateY(8px); transition: all .18s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
 
-  @media (max-width: 720px) {
-    .grid-2 { grid-template-columns: 1fr; }
-    .ask-row { flex-direction: column; align-items: stretch; }
-    .brand-sub { display: none; }
+  @media (max-width: 920px) {
+    .rail { width: 200px; }
+    .split-2, .kpi-grid, .conn-cards { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 700px) {
+    body { flex-direction: column; overflow: auto; }
+    .rail { width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+    .split-2, .grid-2, .kpi-grid, .conn-cards { grid-template-columns: 1fr; }
   }
 </style>
 </head>
 <body>
 
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-dot"></div>
+  <!-- LEFT RAIL -->
+  <aside class="rail">
+    <div class="rail-top">
+      <div class="brand">
+        <div class="brand-left">
+          <div class="brand-mark"><div class="brand-mark-dot"></div></div>
+          <span class="brand-title">AgentNeo</span>
+        </div>
+        <span class="brand-ver">v0.2</span>
+      </div>
+
       <div>
-        <div class="brand-name">AgentNeo</div>
-        <div class="brand-sub">Grab none, watch everyone</div>
+        <div class="rail-label">Console</div>
+        <div class="nav-list">
+          <button class="nav-btn active" onclick="switchView('ask', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            Workspace
+          </button>
+          <button class="nav-btn" onclick="switchView('connect', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v6m0 8v6M4.93 4.93l4.24 4.24m5.66 5.66 4.24 4.24M2 12h6m8 0h6M4.93 19.07l4.24-4.24m5.66-5.66 4.24-4.24"/></svg>
+            Data Sources
+          </button>
+          <button class="nav-btn" onclick="switchView('subagents', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="8.5" y="14" width="7" height="7" rx="1"/><path d="M6.5 10v2h11v-2M12 12v2"/></svg>
+            Sub-Agents <span class="nav-count" id="railSaCount">0</span>
+          </button>
+          <button class="nav-btn" onclick="switchView('tree', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
+            Topology &amp; Audit <span class="nav-count" id="railAuditCount">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="rail-label">Active Domain</div>
+        <div class="domain-list" id="railDomains"></div>
       </div>
     </div>
 
-    <div class="nav-pills">
-      <button class="nav-btn active" onclick="switchView('ask', this)">1. Ask &amp; Reason</button>
-      <button class="nav-btn" onclick="switchView('connect', this)">2. Connect Data</button>
-      <button class="nav-btn" onclick="switchView('subagents', this)">3. Sub-Agents</button>
-      <button class="nav-btn" onclick="switchView('tree', this)">4. Tree &amp; Audit</button>
+    <div class="rail-footer">
+      <button class="sec-btn" id="btnOpenAuthModal" onclick="openAuthModal()">
+        <span style="display:flex;align-items:center;gap:7px">
+          <span class="dot" id="authDot"></span>
+          <span id="authBadge">Open Local</span>
+        </span>
+        <span class="kbd">Auth</span>
+      </button>
     </div>
+  </aside>
 
-    <div class="top-actions">
-      <span class="pill" id="authBadge">Open Local</span>
-      <button class="sm" id="btnOpenAuthModal" onclick="openAuthModal()">Security / Token</button>
-    </div>
-  </header>
-
-  <main class="container">
-
-    <!-- VIEW 1: ASK & REASON -->
-    <section id="view-ask" class="view active">
-      <div class="domain-strip">
-        <div class="domain-chips" id="domainChips"></div>
-        <select id="profileSelect" aria-label="Company Binding Profile" style="min-width:220px"></select>
+  <!-- MAIN SHELL -->
+  <div class="shell">
+    <header class="topbar">
+      <div class="crumbs">
+        <span>AgentNeo</span>
+        <span>/</span>
+        <strong id="crumbDomain">NetLab Packet &amp; OSI Debug</strong>
+        <span class="tag" id="crumbRoute">Ready</span>
       </div>
-
-      <div class="ask-box">
-        <div class="ask-row">
-          <select id="modeSelect" style="width:205px">
-            <option value="anomaly">Logical Analysis (Otto-Cycle)</option>
-            <option value="audit">Audit &amp; Trace Only</option>
-          </select>
-          <input id="questionInput" placeholder="Ask a question in plain English (e.g. Check anomalies in network traffic)..." value="Check anomalies in network traffic" onkeydown="if(event.key==='Enter') askAgent()" />
-          <button class="primary" id="btnAsk" onclick="askAgent()">Run Check</button>
+      <div class="topbar-right">
+        <select id="profileSelect" aria-label="Company Binding Profile" style="max-width:210px;padding:5px 9px;font-size:12px"></select>
+        <div class="segmented" role="group" aria-label="Reasoning Mode">
+          <button class="seg-btn active" id="segAnomaly" onclick="setMode('anomaly')">Logical Analysis</button>
+          <button class="seg-btn" id="segAudit" onclick="setMode('audit')">Audit Only</button>
         </div>
-        <div class="examples">
-          <span class="ex-label">Try:</span>
-          <span class="chip" onclick="quickAsk('Check anomalies in network traffic', 'network_osi')">Network OSI</span>
-          <span class="chip" onclick="quickAsk('Check delivery order anomalies on a map', 'logistics_cdr')">Logistics &amp; Map</span>
-          <span class="chip" onclick="quickAsk('Check anomalies for telecom cdr', 'telecom_cdr')">Telecom CDR</span>
-          <span class="chip" onclick="quickAsk('Check warehouse and payment anomalies', 'ecommerce_erp')">E-Commerce / SAP</span>
-          <span class="chip" onclick="quickAsk('Audit NORTH telecom', 'telecom_cdr')">Ambiguous Term (NORTH)</span>
-        </div>
+        <select id="modeSelect" style="display:none">
+          <option value="anomaly">anomaly</option>
+          <option value="audit">audit</option>
+        </select>
+        <button class="btn btn-sm" onclick="exportLastJson()" title="Download last response JSON">Export JSON</button>
       </div>
+    </header>
 
-      <div class="card" id="summaryCard">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-          <div id="summaryText" style="font-size:14px;font-weight:500">Ready. Pick a domain or ask a question above.</div>
-          <div id="routeSummary" style="font-size:12px;color:var(--muted)"></div>
-        </div>
-        <div id="clarifyBox" class="examples" style="margin-top:12px"></div>
-      </div>
+    <main class="canvas">
 
-      <div class="card">
-        <div class="tabs">
-          <button class="tab active" onclick="showTab('logic', this)">Logical Root Causes &amp; Proofs</button>
-          <button class="tab" onclick="showTab('rows', this)">Observed Data</button>
-          <button class="tab" onclick="showTab('sql', this)">Emitted SQL &amp; Render</button>
-          <button class="tab" onclick="showTab('trace', this)">Execution Trace</button>
-        </div>
-        <div id="tab-logic">
-          <div id="rootCausesBox"></div>
-          <div id="tab-proofs"><div style="color:var(--muted);font-size:13px">Run a check above to see deduced Root Causes and Ideal-vs-Observed proofs.</div></div>
-        </div>
-        <div id="tab-rows" style="display:none"></div>
-        <div id="tab-sql" style="display:none"></div>
-        <div id="tab-trace" style="display:none"></div>
-      </div>
-    </section>
-
-    <!-- VIEW 2: CONNECT DATA (HTTP API / FILE STREAM / SQL / SUBPROCESS) -->
-    <section id="view-connect" class="view">
-      <div class="card">
-        <h3 class="card-title"><span class="step-badge">1</span>Choose Connector Type &amp; Source</h3>
-        <p class="card-desc">AgentNeo watches your company source live without copying data centrally.</p>
-        <div class="grid-2" style="margin-bottom:12px">
-          <div class="field">
-            <label>Connector Type</label>
-            <select id="connKind" onchange="renderConnectorFields()">
-              <option value="http">HTTP / REST Internal Debug API</option>
-              <option value="file">Local File / Log Stream (CSV, JSONL, JSON, Syslog)</option>
-              <option value="sql">SQL Database / ClickHouse HTTP (SELECT-only)</option>
-              <option value="stdio">External Subprocess SDK (Python / Go / Node)</option>
-            </select>
+      <!-- VIEW 1: WORKSPACE -->
+      <section id="view-ask" class="view active">
+        <div class="cmd-wrap">
+          <div class="cmd-row">
+            <div class="cmd-input-box">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#71717a" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+              <input id="questionInput" placeholder="Ask a deterministic question (e.g. Check anomalies in network traffic)..." value="Check anomalies in network traffic" onkeydown="if(event.key==='Enter') askAgent()" />
+              <span class="kbd">/</span>
+            </div>
+            <button class="btn btn-primary" id="btnAsk" onclick="askAgent()">Run Analysis</button>
           </div>
-          <div class="field"><label>Company / Service Name</label><input id="cfgCompany" value="My Data Source"></div>
-          <div class="field"><label>Profile ID (short slug)</label><input id="cfgProfileId" value="custom_source"></div>
-          <div class="field"><label>Adapter Node ID</label><input id="cfgAdapterId" value="custom_node"></div>
-        </div>
-
-        <div id="connectorSpecificFields"></div>
-      </div>
-
-      <div class="card">
-        <h3 class="card-title"><span class="step-badge">2</span>Test Connection &amp; Discover Fields</h3>
-        <p class="card-desc">Probe your API or File source to validate access and auto-fill Entity and Metric fields.</p>
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-          <button onclick="probeConnector()">Test &amp; Probe Source</button>
-          <span id="probeStatus" style="font-size:12px;color:var(--muted)">Not probed yet.</span>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 class="card-title"><span class="step-badge">3</span>Choose What "Ideal" Looks Like (Otto-Cycle Principle)</h3>
-        <div class="grid-2">
-          <div class="field">
-            <label>Principle Archetype</label>
-            <select id="cfgArchetype">
-              <option value="baseline_envelope">Baseline Envelope (Detect statistical spikes)</option>
-              <option value="state_lifecycle">State Lifecycle (Invalid states &amp; timeouts)</option>
-              <option value="flow_conservation">Flow Conservation (Input vs Output loss)</option>
-              <option value="space_time_continuity">Space-Time Continuity (Impossible travel)</option>
-            </select>
+          <div class="chips">
+            <span style="font-size:11px;color:var(--muted)">Examples:</span>
+            <button class="chip" onclick="quickAsk('Check anomalies in network traffic', 'network_osi')">Network OSI (L7→L2)</button>
+            <button class="chip" onclick="quickAsk('Check delivery order anomalies on a map', 'logistics_cdr')">Logistics &amp; Map</button>
+            <button class="chip" onclick="quickAsk('Check anomalies for telecom cdr', 'telecom_cdr')">Telecom CDR</button>
+            <button class="chip" onclick="quickAsk('Check warehouse and payment anomalies', 'ecommerce_erp')">E-Commerce / SAP</button>
+            <button class="chip" onclick="quickAsk('Audit NORTH telecom', 'telecom_cdr')">Gazetteer Tie (NORTH)</button>
           </div>
-          <div class="field"><label>System Layer (1–7)</label><input id="cfgLayer" type="number" min="1" max="7" value="7"></div>
-          <div class="field"><label>Entity Field</label><input id="cfgEntity" value="entity"></div>
-          <div class="field"><label>Metric or State Field</label><input id="cfgMetric" value="value"></div>
-          <div class="field"><label>Tolerance (key=value)</label><input id="cfgTol" value="mad_k=3.0"></div>
-          <div class="field"><label>Allowed States (comma-separated, optional)</label><input id="cfgStates" placeholder="e.g. OK,ESTABLISHED"></div>
         </div>
-        <div style="margin-top:16px;display:flex;gap:10px;align-items:center">
-          <button class="primary" id="btnBind" onclick="bindConnector()">Save &amp; Start Watching</button>
-          <span id="bindStatus" style="font-size:12px;color:var(--ok)"></span>
-        </div>
-      </div>
-    </section>
 
-    <!-- VIEW 3: SUB-AGENTS -->
-    <section id="view-subagents" class="view">
-      <div class="card">
-        <h3 class="card-title">Create Deterministic Sub-Agent</h3>
-        <p class="card-desc">Spawn a scoped worker agent for a domain profile or external subprocess script (`protocol/adapter_protocol.json`).</p>
-        <div class="grid-2">
-          <div class="field"><label>Sub-Agent Name</label><input id="saName" placeholder="e.g. L2 Packet Watchdog" value="Packet Watchdog"></div>
-          <div class="field"><label>Role</label><input id="saRole" placeholder="e.g. OSI Root-Cause Auditor" value="Network Root-Cause Auditor"></div>
-          <div class="field"><label>Target Profile</label><select id="saProfile"></select></div>
-          <div class="field">
-            <label>Reasoning Mode</label>
-            <select id="saMode">
-              <option value="anomaly">Logical Analysis (Anomaly)</option>
-              <option value="audit">Audit Trace Only</option>
-            </select>
+        <!-- Clarification / Status Banner -->
+        <div class="panel" id="summaryPanel" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+            <div id="summaryText" style="font-size:13px;color:var(--text-2)">Grab none, watch everyone. Pick a domain or press <span class="kbd">Enter</span> to run deterministic analysis.</div>
+            <div id="routeSummary" style="font-family:var(--mono);font-size:11px;color:var(--muted)"></div>
           </div>
-          <div class="field" style="grid-column:1/-1"><label>Scoped Question / Watch Prompt</label><input id="saQuestion" value="Check anomalies in network traffic"></div>
-          <div class="field" style="grid-column:1/-1"><label>Optional External Subprocess Command (Restricted clearance only)</label><input id="saCmd" placeholder="Leave empty for in-process deterministic sub-agent (or e.g. python3 adapters/python_sdk/agentneo_adapter.py)"></div>
+          <div id="clarifyBox" class="chips" style="margin-top:10px;display:none"></div>
         </div>
-        <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
-          <button class="primary" id="btnCreateSubAgent" onclick="createSubAgent()">Create Sub-Agent</button>
-          <span id="saStatus" style="font-size:12px;color:var(--ok)"></span>
-        </div>
-      </div>
 
-      <div class="card">
-        <h3 class="card-title">Registered Sub-Agents &amp; Execution Reports</h3>
-        <div id="subagentList"><div style="color:var(--muted);font-size:13px">No sub-agents created yet.</div></div>
-        <div style="margin-top:14px">
-          <div class="ex-label" style="margin-bottom:6px">Recent Sub-Agent Reports</div>
+        <!-- KPI Strip -->
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-label">Trace ID</div><div class="kpi-val kpi-mono" id="kpiTrace">—</div></div>
+          <div class="kpi"><div class="kpi-label">Deduced Root Causes</div><div class="kpi-val" id="kpiRoots">0</div></div>
+          <div class="kpi"><div class="kpi-label">Linked Symptoms</div><div class="kpi-val" id="kpiSymp">0</div></div>
+          <div class="kpi"><div class="kpi-label">Watched / Dormant</div><div class="kpi-val kpi-mono" id="kpiNodes">0 / 0</div></div>
+        </div>
+
+        <!-- Inspector -->
+        <div class="panel">
+          <div class="tabs">
+            <button class="tab active" onclick="showTab('logic', this)">Logical Root Causes &amp; Proofs</button>
+            <button class="tab" onclick="showTab('rows', this)">Observed Data</button>
+            <button class="tab" onclick="showTab('visual', this)">Visual Render &amp; SQL</button>
+            <button class="tab" onclick="showTab('trace', this)">Execution Trace</button>
+          </div>
+
+          <div id="tab-logic">
+            <div id="rootCausesBox"></div>
+            <div id="tab-proofs"><div style="color:var(--muted);font-size:13px">No run executed yet. Click <strong>Run Analysis</strong> or select an example above.</div></div>
+          </div>
+          <div id="tab-rows" style="display:none"></div>
+          <div id="tab-visual" style="display:none"></div>
+          <div id="tab-trace" style="display:none"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: DATA SOURCES -->
+      <section id="view-connect" class="view">
+        <div class="conn-cards">
+          <button class="conn-card active" data-kind="http" onclick="selectConnKind('http', this)">
+            <strong>HTTP / REST API</strong><span>Internal debug &amp; telemetry</span>
+          </button>
+          <button class="conn-card" data-kind="file" onclick="selectConnKind('file', this)">
+            <strong>File / Log Stream</strong><span>CSV, JSONL, JSON, Syslog</span>
+          </button>
+          <button class="conn-card" data-kind="sql" onclick="selectConnKind('sql', this)">
+            <strong>SQL / ClickHouse</strong><span>Read-only SELECT queries</span>
+          </button>
+          <button class="conn-card" data-kind="stdio" onclick="selectConnKind('stdio', this)">
+            <strong>Subprocess SDK</strong><span>Python, Go, Node, Erlang</span>
+          </button>
+        </div>
+        <select id="connKind" style="display:none" onchange="renderConnectorFields()">
+          <option value="http">http</option>
+          <option value="file">file</option>
+          <option value="sql">sql</option>
+          <option value="stdio">stdio</option>
+        </select>
+
+        <div class="split-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">Source Configuration</h3>
+                <p class="panel-sub">Zero-copy bridge — AgentNeo queries sources on demand without storing payloads.</p>
+              </div>
+            </div>
+            <div class="grid-2" style="margin-bottom:12px">
+              <div class="field"><label>Company / Service Name</label><input id="cfgCompany" value="My Data Source"></div>
+              <div class="field"><label>Profile ID</label><input id="cfgProfileId" value="custom_source"></div>
+              <div class="field"><label>Adapter Node ID</label><input id="cfgAdapterId" value="custom_node"></div>
+              <div class="field"><label>System Layer (1–7)</label><input id="cfgLayer" type="number" min="1" max="7" value="7"></div>
+            </div>
+
+            <div id="connectorSpecificFields"></div>
+
+            <hr style="border:none;border-top:1px solid var(--border);margin:16px 0">
+            <div class="panel-title" style="font-size:13px;margin-bottom:10px">Otto-Cycle Principle Binding</div>
+            <div class="grid-2">
+              <div class="field">
+                <label>Archetype</label>
+                <select id="cfgArchetype">
+                  <option value="baseline_envelope">Baseline Envelope (Median + k*MAD)</option>
+                  <option value="state_lifecycle">State Lifecycle (States &amp; SLA)</option>
+                  <option value="flow_conservation">Flow Conservation (In vs Out)</option>
+                  <option value="space_time_continuity">Space-Time Continuity</option>
+                </select>
+              </div>
+              <div class="field"><label>Tolerance (key=value)</label><input id="cfgTol" value="mad_k=3.0"></div>
+              <div class="field"><label>Entity Field</label><input id="cfgEntity" value="entity"></div>
+              <div class="field"><label>Metric or State Field</label><input id="cfgMetric" value="value"></div>
+              <div class="field" style="grid-column:1/-1"><label>Allowed States (comma-separated, optional)</label><input id="cfgStates" placeholder="e.g. OK,ESTABLISHED"></div>
+            </div>
+            <div style="margin-top:16px;display:flex;gap:10px;align-items:center">
+              <button class="btn" onclick="probeConnector()">Test &amp; Probe</button>
+              <button class="btn btn-primary" id="btnBind" onclick="bindConnector()">Save &amp; Activate</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">Schema Discovery</h3>
+                <p class="panel-sub">Probe your source to inspect fields. Click any field to map it.</p>
+              </div>
+            </div>
+            <div id="probeStatus" style="font-size:12px;color:var(--muted);margin-bottom:12px">Click <strong>Test &amp; Probe</strong> to verify connection and discover columns.</div>
+            <div id="discoveredFields" class="chips"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: SUB-AGENTS -->
+      <section id="view-subagents" class="view">
+        <div class="split-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">Create Deterministic Sub-Agent</h3>
+                <p class="panel-sub">Scoped investigation worker over a domain profile or external protocol subprocess.</p>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>Name</label><input id="saName" value="Packet Watchdog"></div>
+              <div class="field"><label>Role</label><input id="saRole" value="OSI Root-Cause Auditor"></div>
+              <div class="field"><label>Target Profile</label><select id="saProfile"></select></div>
+              <div class="field">
+                <label>Mode</label>
+                <select id="saMode">
+                  <option value="anomaly">Logical Analysis</option>
+                  <option value="audit">Audit Only</option>
+                </select>
+              </div>
+              <div class="field" style="grid-column:1/-1"><label>Watch Question</label><input id="saQuestion" value="Check anomalies in network traffic"></div>
+              <div class="field" style="grid-column:1/-1"><label>External Subprocess Command (optional, Restricted)</label><input id="saCmd" placeholder="Leave blank for native worker"></div>
+            </div>
+            <div style="margin-top:14px">
+              <button class="btn btn-primary" id="btnCreateSubAgent" onclick="createSubAgent()">Create Sub-Agent</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">Active Roster</h3>
+                <p class="panel-sub">Trigger deterministic runs on demand.</p>
+              </div>
+            </div>
+            <div id="subagentList"><div style="color:var(--muted);font-size:12px">No sub-agents registered yet.</div></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div><h3 class="panel-title">Sub-Agent Execution Reports</h3></div>
+            <button class="btn btn-sm" onclick="refreshSubAgents()">Refresh</button>
+          </div>
           <div id="subagentReports"><pre>[]</pre></div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- VIEW 4: TREE & AUDIT -->
-    <section id="view-tree" class="view">
-      <div class="card">
-        <h3 class="card-title">Context Tree ("Police Nodes") &amp; Enterprise Connectors</h3>
-        <p class="card-desc">Only nodes needed by the current question are activated; all other connectors stay dormant.</p>
-        <div id="adapterList" style="display:flex;flex-wrap:wrap;gap:8px"></div>
-      </div>
-      <div class="card">
-        <h3 class="card-title">WORM Audit Log &amp; Miss-Capture Queue</h3>
-        <p class="card-desc">Every query and sub-agent run records who asked, what nodes were routed, and any rejected/clarified misses.</p>
-        <div id="tab-audit"></div>
-      </div>
-    </section>
-  </main>
+      <!-- VIEW 4: TOPOLOGY & AUDIT -->
+      <section id="view-tree" class="view">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">Context Tree ("Police Nodes")</h3>
+              <p class="panel-sub">Hierarchical index pointers grouped by layer. Unneeded connectors remain dormant.</p>
+            </div>
+          </div>
+          <div id="adapterList"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">WORM Audit Log &amp; Miss-Capture Queue</h3>
+              <p class="panel-sub">Immutable record of authenticated actors, routed nodes, and rejected/clarified misses.</p>
+            </div>
+            <button class="btn btn-sm" onclick="refreshAudit()">Refresh</button>
+          </div>
+          <div id="tab-audit"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
 
   <!-- AUTH MODAL -->
   <div id="authModal" class="modal-backdrop">
     <div class="modal">
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <h3 style="margin:0;font-size:16px">AgentNeo API Security</h3>
-        <button class="sm" onclick="closeAuthModal()">Close</button>
+        <h3 style="margin:0;font-size:15px">API Access &amp; Clearance</h3>
+        <button class="btn btn-sm" onclick="closeAuthModal()">Close</button>
       </div>
       <p style="margin:0;font-size:12px;color:var(--muted)">
-        Enter an API token to authenticate, or lock this local instance with a new admin token.
+        Authenticate with an existing token or lock this local server with a new admin token.
       </p>
       <div class="field">
-        <label>User API Token (sent as X-AgentNeo-Key)</label>
-        <input id="userApiToken" type="password" placeholder="Enter API token">
+        <label>API Token (X-AgentNeo-Key / Bearer)</label>
+        <input id="userApiToken" type="password" placeholder="Enter token">
       </div>
       <div class="field">
-        <label>Clearance Level (when locking an open local server)</label>
+        <label>Clearance (when locking an open local server)</label>
         <select id="userClearance">
           <option value="restricted">Restricted (Full Access)</option>
           <option value="internal">Internal</option>
@@ -340,24 +575,41 @@
         </select>
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end">
-        <button class="sm" onclick="clearUserToken()">Clear Token</button>
-        <button class="primary sm" id="btnUserAuth" onclick="applyOrLockUserToken()">Apply / Lock</button>
+        <button class="btn btn-sm" onclick="clearUserToken()">Clear</button>
+        <button class="btn btn-primary btn-sm" id="btnUserAuth" onclick="applyOrLockUserToken()">Apply / Lock</button>
       </div>
     </div>
   </div>
 
+  <div id="toast" class="toast"></div>
+
 <script>
 let serverAuthEnabled = false;
+let lastResponse = null;
 
 function getSavedToken() { return sessionStorage.getItem('agentneo_api_token') || ''; }
 function openAuthModal() { document.getElementById('authModal').classList.add('open'); }
 function closeAuthModal() { document.getElementById('authModal').classList.remove('open'); }
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2600);
+}
 
 function switchView(name, btn) {
   ['ask', 'connect', 'subagents', 'tree'].forEach(v => document.getElementById('view-' + v).classList.toggle('active', v === name));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
   if (name === 'subagents') refreshSubAgents();
+  if (name === 'tree') refreshAudit();
+}
+
+function setMode(mode) {
+  document.getElementById('modeSelect').value = mode;
+  document.getElementById('segAnomaly').classList.toggle('active', mode === 'anomaly');
+  document.getElementById('segAudit').classList.toggle('active', mode === 'audit');
 }
 
 async function apiFetch(url, options = {}) {
@@ -367,14 +619,17 @@ async function apiFetch(url, options = {}) {
   const res = await fetch(url, Object.assign({}, options, { headers }));
   if (res.status === 401) {
     serverAuthEnabled = true;
-    const b = document.getElementById('authBadge');
-    b.textContent = 'Locked · Sign in';
-    b.className = 'pill warn';
-    document.getElementById('summaryText').innerHTML =
-      '<span style="color:var(--warn)">Authentication required:</span> Click <strong>Security / Token</strong> in the top-right to enter your API token.';
+    document.getElementById('authBadge').textContent = 'Locked · Sign in';
+    document.getElementById('authDot').className = 'dot warn';
     openAuthModal();
   }
   return res;
+}
+
+function selectConnKind(kind, card) {
+  document.getElementById('connKind').value = kind;
+  document.querySelectorAll('.conn-card').forEach(c => c.classList.toggle('active', c === card));
+  renderConnectorFields();
 }
 
 function renderConnectorFields() {
@@ -393,7 +648,7 @@ function renderConnectorFields() {
             <option value="basic">HTTP Basic Auth</option>
             <option value="oauth2_client_credentials">OAuth2 Client Credentials</option>
             <option value="query_param">Query Param API Key</option>
-            <option value="none">None (Open Local Mock)</option>
+            <option value="none">None (Open Mock)</option>
           </select>
         </div>
         <div class="field"><label>JSON Array Path (optional)</label><input id="cfgRespPath" placeholder="e.g. data.items"></div>
@@ -409,9 +664,9 @@ function renderConnectorFields() {
         <div class="field"><label>Local File Path</label><input id="cfgFilePath" placeholder="/var/log/app.jsonl or C:\\logs\\traffic.csv"></div>
         <div class="field"><label>Format</label>
           <select id="cfgFileFormat">
-            <option value="csv">CSV (with header row)</option>
+            <option value="csv">CSV</option>
             <option value="jsonl">JSONL / NDJSON</option>
-            <option value="json">JSON Array/Object</option>
+            <option value="json">JSON</option>
             <option value="syslog">Syslog</option>
           </select>
         </div>
@@ -422,20 +677,20 @@ function renderConnectorFields() {
         <div class="field"><label>SQL Engine</label>
           <select id="cfgSqlEngine">
             <option value="clickhouse_http">ClickHouse HTTP (:8123)</option>
-            <option value="postgres">PostgreSQL (psql CLI)</option>
-            <option value="mysql">MySQL (mysql CLI)</option>
-            <option value="sqlite">SQLite (sqlite3 CLI)</option>
+            <option value="postgres">PostgreSQL (psql)</option>
+            <option value="mysql">MySQL (mysql)</option>
+            <option value="sqlite">SQLite (sqlite3)</option>
           </select>
         </div>
-        <div class="field"><label>DSN / Endpoint URL</label><input id="cfgSqlDsn" placeholder="http://127.0.0.1:8123 or postgres://readonly@host/db"></div>
-        <div class="field"><label>Table Name (SELECT-only)</label><input id="cfgSqlTable" placeholder="events_table"></div>
-        <div class="field"><label>Bearer Token (optional, ClickHouse)</label><input id="cfgSqlToken" type="password" placeholder="optional"></div>
+        <div class="field"><label>DSN / Endpoint</label><input id="cfgSqlDsn" placeholder="http://127.0.0.1:8123"></div>
+        <div class="field"><label>Table Name (SELECT-only)</label><input id="cfgSqlTable" placeholder="events"></div>
+        <div class="field"><label>Bearer Token (optional)</label><input id="cfgSqlToken" type="password"></div>
       </div>`;
   } else {
     box.innerHTML = `
       <div class="grid-2">
         <div class="field"><label>Executable Command</label><input id="cfgStdioCmd" placeholder="python3 or node"></div>
-        <div class="field"><label>Arguments (space-separated)</label><input id="cfgStdioArgs" placeholder="adapters/python_sdk/agentneo_adapter.py"></div>
+        <div class="field"><label>Arguments</label><input id="cfgStdioArgs" placeholder="adapters/python_sdk/agentneo_adapter.py"></div>
       </div>`;
   }
 }
@@ -448,17 +703,17 @@ function renderAuthInputs() {
   if (kind === 'bearer') {
     box.innerHTML = `<div class="field" style="grid-column:1/-1"><label>Bearer / JWT Token</label><input id="authBearerToken" type="password" placeholder="eyJ..."></div>`;
   } else if (kind === 'api_key_header') {
-    box.innerHTML = `<div class="field"><label>Header Name</label><input id="authKeyHeader" value="X-API-Key"></div><div class="field"><label>API Key Value</label><input id="authKeyVal" type="password" placeholder="secret-key"></div>`;
+    box.innerHTML = `<div class="field"><label>Header Name</label><input id="authKeyHeader" value="X-API-Key"></div><div class="field"><label>API Key</label><input id="authKeyVal" type="password"></div>`;
   } else if (kind === 'basic') {
     box.innerHTML = `<div class="field"><label>Username</label><input id="authBasicUser"></div><div class="field"><label>Password</label><input id="authBasicPass" type="password"></div>`;
   } else if (kind === 'oauth2_client_credentials') {
     box.innerHTML = `
-      <div class="field"><label>OAuth2 Token URL</label><input id="authOAuthUrl" placeholder="https://auth.corp/oauth/token"></div>
+      <div class="field"><label>Token URL</label><input id="authOAuthUrl" placeholder="https://auth.corp/oauth/token"></div>
       <div class="field"><label>Scope (optional)</label><input id="authOAuthScope"></div>
       <div class="field"><label>Client ID</label><input id="authOAuthId"></div>
       <div class="field"><label>Client Secret</label><input id="authOAuthSecret" type="password"></div>`;
   } else if (kind === 'query_param') {
-    box.innerHTML = `<div class="field"><label>Query Param Name</label><input id="authParamName" value="api_key"></div><div class="field"><label>API Key Value</label><input id="authParamVal" type="password"></div>`;
+    box.innerHTML = `<div class="field"><label>Param Name</label><input id="authParamName" value="api_key"></div><div class="field"><label>API Key</label><input id="authParamVal" type="password"></div>`;
   } else {
     box.innerHTML = '';
   }
@@ -490,6 +745,7 @@ async function applyOrLockUserToken() {
   closeAuthModal();
   await refreshState();
   await refreshAudit();
+  showToast('API security updated');
 }
 
 function clearUserToken() {
@@ -513,48 +769,75 @@ async function refreshState() {
   serverAuthEnabled = !!data.auth_enabled;
 
   const badge = document.getElementById('authBadge');
+  const dot = document.getElementById('authDot');
   if (serverAuthEnabled) {
     badge.textContent = `${data.current_user.user_id} · ${data.current_user.clearance}`;
-    badge.className = 'pill ok';
+    dot.className = 'dot ok';
   } else {
-    badge.textContent = `Open Local (${data.current_user.clearance})`;
-    badge.className = 'pill';
+    badge.textContent = `Open Local · ${data.current_user.clearance}`;
+    dot.className = 'dot';
   }
 
-  const sumEl = document.getElementById('summaryText');
-  if (sumEl.textContent.includes('Authentication required')) {
-    sumEl.textContent = 'Authenticated. Pick a domain or ask a question above.';
-  }
+  document.getElementById('railSaCount').textContent = data.subagent_count ?? 0;
+  document.getElementById('railAuditCount').textContent = data.audit_count ?? 0;
 
   const sel = document.getElementById('profileSelect');
   const saSel = document.getElementById('saProfile');
+  const railDomains = document.getElementById('railDomains');
   sel.innerHTML = '';
   saSel.innerHTML = '';
-  const chips = document.getElementById('domainChips');
-  chips.innerHTML = '';
+  railDomains.innerHTML = '';
+
+  let activeName = data.active_profile_id;
   data.profiles.forEach(p => {
+    if (p.profile_id === data.active_profile_id) activeName = p.company_name;
     const opt = document.createElement('option');
     opt.value = p.profile_id;
     opt.textContent = p.company_name;
-    if (p.profile_id === data.active_profile_id) opt.selected = true;
     sel.appendChild(opt);
+    saSel.appendChild(opt.cloneNode(true));
 
-    const opt2 = opt.cloneNode(true);
-    saSel.appendChild(opt2);
-
-    const dc = document.createElement('button');
-    dc.className = 'domain-chip' + (p.profile_id === data.active_profile_id ? ' active' : '');
-    dc.textContent = p.company_name;
-    dc.onclick = () => selectProfile(p.profile_id);
-    chips.appendChild(dc);
+    const item = document.createElement('button');
+    item.className = 'domain-item' + (p.profile_id === data.active_profile_id ? ' active' : '');
+    item.innerHTML = `<span class="dot ${p.profile_id === data.active_profile_id ? 'accent' : ''}"></span><span style="overflow:hidden;text-overflow:ellipsis">${p.company_name}</span>`;
+    item.onclick = () => selectProfile(p.profile_id);
+    railDomains.appendChild(item);
   });
   sel.value = data.active_profile_id;
   saSel.value = data.active_profile_id;
   sel.onchange = () => selectProfile(sel.value);
+  document.getElementById('crumbDomain').textContent = activeName;
 
-  document.getElementById('adapterList').innerHTML = data.adapters.map(a =>
-    `<span class="pill ${a.active ? 'ok' : ''}">L${a.layer} ${a.adapter_id} · ${a.kind}${a.auth_mode && a.auth_mode !== 'none' ? ' · ' + a.auth_mode : ''}</span>`
-  ).join('');
+  // Group Context Tree by Layer descending
+  const byLayer = {};
+  data.adapters.forEach(a => { (byLayer[a.layer] = byLayer[a.layer] || []).push(a); });
+  const layers = Object.keys(byLayer).sort((a, b) => Number(b) - Number(a));
+  document.getElementById('adapterList').innerHTML = layers.map(l => `
+    <div class="layer-row">
+      <span class="layer-badge">L${l}</span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        ${byLayer[l].map(a => `<span class="node-pill ${a.active ? 'active' : ''}"><span class="dot ${a.active ? 'ok' : ''}"></span>${a.adapter_id} <span style="color:var(--muted)">(${a.kind}${a.auth_mode && a.auth_mode !== 'none' ? ' · ' + a.auth_mode : ''})</span></span>`).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderDiscoveredFields(fields) {
+  const box = document.getElementById('discoveredFields');
+  if (!fields || !fields.length) { box.innerHTML = ''; return; }
+  box.innerHTML = fields.map(f => `<button class="chip" onclick="assignDiscoveredField('${f}')">${f}</button>`).join('');
+}
+
+let assignToggle = 0;
+function assignDiscoveredField(f) {
+  if (assignToggle % 2 === 0) {
+    document.getElementById('cfgEntity').value = f;
+    showToast(`Mapped Entity Field → ${f}`);
+  } else {
+    document.getElementById('cfgMetric').value = f;
+    showToast(`Mapped Metric/State Field → ${f}`);
+  }
+  assignToggle++;
 }
 
 async function probeConnector() {
@@ -574,31 +857,33 @@ async function probeConnector() {
     });
     const data = await res.json();
     if (data.ok) {
-      statusEl.textContent = `Connected (${data.latency_ms} ms, ${data.row_count} rows). Fields: ${data.fields.join(', ')}`;
+      statusEl.textContent = `Connected (${data.latency_ms} ms, ${data.row_count} rows). Click fields below to assign:`;
+      renderDiscoveredFields(data.fields);
       if (data.fields.length >= 1) document.getElementById('cfgEntity').value = data.fields[0];
       if (data.fields.length >= 2) document.getElementById('cfgMetric').value = data.fields[1];
     } else {
       statusEl.textContent = `Error: ${data.error}`;
+      renderDiscoveredFields([]);
     }
   } else if (kind === 'file') {
     statusEl.textContent = 'Probing local file stream...';
     const res = await apiFetch('/api/probe/file', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({
-        path: document.getElementById('cfgFilePath').value,
-        format: document.getElementById('cfgFileFormat').value
-      })
+      body: JSON.stringify({ path: document.getElementById('cfgFilePath').value, format: document.getElementById('cfgFileFormat').value })
     });
     const data = await res.json();
     if (data.ok) {
-      statusEl.textContent = `Readable (${data.row_count} rows). Fields: ${data.fields.join(', ')}`;
+      statusEl.textContent = `Readable (${data.row_count} rows). Click fields below to assign:`;
+      renderDiscoveredFields(data.fields);
       if (data.fields.length >= 1) document.getElementById('cfgEntity').value = data.fields[0];
       if (data.fields.length >= 2) document.getElementById('cfgMetric').value = data.fields[1];
     } else {
       statusEl.textContent = `Error: ${data.error}`;
+      renderDiscoveredFields([]);
     }
   } else {
-    statusEl.textContent = 'Ready to bind directly in Step 3.';
+    statusEl.textContent = 'Connector ready to save directly.';
+    renderDiscoveredFields([]);
   }
 }
 
@@ -638,31 +923,20 @@ async function bindConnector() {
     });
   } else if (kind === 'file') {
     endpoint = '/api/connectors/file';
-    payload = Object.assign({}, common, {
-      path: document.getElementById('cfgFilePath').value,
-      format: document.getElementById('cfgFileFormat').value
-    });
+    payload = Object.assign({}, common, { path: document.getElementById('cfgFilePath').value, format: document.getElementById('cfgFileFormat').value });
   } else if (kind === 'sql') {
     endpoint = '/api/connectors/sql';
     const tok = document.getElementById('cfgSqlToken').value.trim();
-    payload = Object.assign({}, common, {
-      engine: document.getElementById('cfgSqlEngine').value,
-      dsn: document.getElementById('cfgSqlDsn').value,
-      table: document.getElementById('cfgSqlTable').value,
-      auth: tok ? { auth_type: 'bearer', token: tok } : { auth_type: 'none' }
-    });
+    payload = Object.assign({}, common, { engine: document.getElementById('cfgSqlEngine').value, dsn: document.getElementById('cfgSqlDsn').value, table: document.getElementById('cfgSqlTable').value, auth: tok ? { auth_type: 'bearer', token: tok } : { auth_type: 'none' } });
   } else {
     endpoint = '/api/connectors/stdio';
     const argsRaw = document.getElementById('cfgStdioArgs').value.trim();
-    payload = Object.assign({}, common, {
-      command: document.getElementById('cfgStdioCmd').value,
-      args: argsRaw ? argsRaw.split(/\s+/) : []
-    });
+    payload = Object.assign({}, common, { command: document.getElementById('cfgStdioCmd').value, args: argsRaw ? argsRaw.split(/\s+/) : [] });
   }
 
   const res = await apiFetch(endpoint, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
   if (!res.ok) return;
-  document.getElementById('bindStatus').textContent = `Saved '${common.company_name}'!`;
+  showToast(`Activated '${common.company_name}'`);
   await refreshState();
   switchView('ask', document.querySelector('.nav-btn'));
 }
@@ -683,7 +957,9 @@ async function askAgent(overridePid) {
     body: JSON.stringify({ question: q, mode, profile_id })
   });
   if (!res.ok) return;
-  renderResponse(await res.json());
+  const data = await res.json();
+  lastResponse = data;
+  renderResponse(data);
   refreshState();
   refreshAudit();
 }
@@ -694,9 +970,49 @@ async function sendClarify(slot, value) {
     body: JSON.stringify({ slot, value })
   });
   if (!res.ok) return;
-  renderResponse(await res.json());
+  const data = await res.json();
+  lastResponse = data;
+  renderResponse(data);
   refreshState();
   refreshAudit();
+}
+
+function renderVisualSection(r) {
+  let viz = '';
+  if (r.render_mode === 'map' && r.render_payload && Array.isArray(r.render_payload.markers) && r.render_payload.markers.length) {
+    const ms = r.render_payload.markers;
+    const pts = ms.map((m, i) => {
+      const x = 60 + ((Number(m.lon) || 0) % 40) * 6 + i * 70;
+      const y = 130 - ((Number(m.lat) || 0) % 30) * 3;
+      return { x: Math.min(480, Math.max(40, x)), y: Math.min(140, Math.max(25, y)), label: m.label, lat: m.lat, lon: m.lon };
+    });
+    viz = `<div style="margin-bottom:14px">
+      <div class="rail-label" style="padding:0;margin-bottom:8px">Geo Coordinate Trajectory (Map Render)</div>
+      <svg viewBox="0 0 540 165" style="width:100%;max-height:170px;background:var(--bg);border:1px solid var(--border);border-radius:8px">
+        ${pts.length > 1 ? `<polyline fill="none" stroke="#6366f1" stroke-width="1.5" stroke-dasharray="4 3" points="${pts.map(p=>`${p.x},${p.y}`).join(' ')}" />` : ''}
+        ${pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="5" fill="#10b981"/><text x="${p.x+9}" y="${p.y+4}" fill="#a1a1aa" font-size="11" font-family="monospace">${p.label} (${p.lat}, ${p.lon})</text>`).join('')}
+      </svg>
+    </div>`;
+  } else if (r.rows && r.rows.length) {
+    const numCol = Object.keys(r.rows[0]).find(k => typeof r.rows[0][k] === 'number');
+    if (numCol) {
+      const maxVal = Math.max(...r.rows.map(row => Number(row[numCol]) || 0), 1);
+      viz = `<div style="margin-bottom:14px">
+        <div class="rail-label" style="padding:0;margin-bottom:8px">Metric Distribution (${numCol})</div>
+        <div style="display:flex;align-items:flex-end;gap:8px;height:110px;padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:8px">
+          ${r.rows.slice(0, 12).map((row, idx) => {
+            const v = Number(row[numCol]) || 0;
+            const h = Math.max(6, Math.round((v / maxVal) * 76));
+            return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
+              <div style="width:100%;max-width:34px;height:${h}px;background:var(--accent);border-radius:3px 3px 0 0" title="${v}"></div>
+              <span style="font-family:var(--mono);font-size:10px;color:var(--muted)">${v}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+  }
+  return viz + `<pre>${JSON.stringify({ sql_emitted: r.sql_emitted || [], render_mode: r.render_mode, render_payload: r.render_payload }, null, 2)}</pre>`;
 }
 
 function renderResponse(r) {
@@ -704,30 +1020,43 @@ function renderResponse(r) {
   const clar = document.getElementById('clarifyBox');
   const route = document.getElementById('routeSummary');
   clar.innerHTML = '';
+  clar.style.display = 'none';
   route.textContent = '';
 
+  document.getElementById('kpiTrace').textContent = r.trace_id || '—';
+
   if (r.status === 'clarify') {
-    sum.innerHTML = `<strong>Clarification Needed (${r.trace_id}):</strong> ${r.prompt}`;
-    clar.innerHTML = r.options.map(o => `<span class="chip" onclick="sendClarify('${o.slot}','${o.value}')">${o.label}</span>`).join('');
+    sum.innerHTML = `<strong style="color:var(--warn)">Clarification needed:</strong> ${r.prompt}`;
+    clar.style.display = 'flex';
+    clar.innerHTML = r.options.map(o => `<button class="chip" onclick="sendClarify('${o.slot}','${o.value}')">${o.label}</button>`).join('');
+    document.getElementById('kpiRoots').textContent = '0';
+    document.getElementById('kpiSymp').textContent = '0';
+    document.getElementById('kpiNodes').textContent = '—';
   } else if (r.status === 'reject') {
-    sum.innerHTML = `<strong>Out of Scope (${r.trace_id}):</strong> ${r.reason} <span style="color:var(--muted)">Try: ${r.nearest_capabilities.join(' · ')}</span>`;
+    sum.innerHTML = `<strong style="color:var(--bad)">Out of scope:</strong> ${r.reason} <span style="color:var(--muted)">Try: ${r.nearest_capabilities.join(' · ')}</span>`;
+    document.getElementById('kpiRoots').textContent = '0';
+    document.getElementById('kpiSymp').textContent = '0';
   } else {
     sum.textContent = r.summary;
-    route.textContent = `${r.trace_id} · Watched ${r.routed_nodes.length} source(s) · ${r.dormant_nodes.length} dormant`;
+    route.textContent = `render=${r.render_mode}`;
+    document.getElementById('crumbRoute').textContent = r.trace_id;
+    document.getElementById('kpiRoots').textContent = (r.root_causes || []).length;
+    document.getElementById('kpiSymp').textContent = r.suppressed_symptoms_count ?? 0;
+    document.getElementById('kpiNodes').textContent = `${(r.routed_nodes || []).length} / ${(r.dormant_nodes || []).length}`;
   }
 
   const rcBox = document.getElementById('rootCausesBox');
   if (r.root_causes && r.root_causes.length) {
     rcBox.innerHTML = r.root_causes.map(rc => `
-      <div class="root-card">
-        <div class="proof-head">
-          <span>${rc.conclusion}</span>
-          <span class="pill ok">${rc.rule_id} · ${rc.causal_path}</span>
+      <div class="causal-card">
+        <div class="card-top">
+          <span class="card-headline">${rc.conclusion}</span>
+          <span class="tag">${rc.rule_id} · ${rc.causal_path}</span>
         </div>
-        <div class="proof-grid">
-          <div class="proof-box"><span>Premises (Logical Chain)</span>${rc.premises.join('<br>')}</div>
-          <div class="proof-box"><span>Counterfactual Justification</span>${rc.counterfactual}</div>
-          ${rc.derived_symptoms && rc.derived_symptoms.length ? `<div class="proof-box"><span>Derived Downstream Symptoms</span>${rc.derived_symptoms.join('<br>')}</div>` : ''}
+        <div class="kv-grid">
+          <div class="kv"><span class="kv-k">Logical Premises</span>${rc.premises.join('<br>')}</div>
+          <div class="kv"><span class="kv-k">Counterfactual</span>${rc.counterfactual}</div>
+          ${rc.derived_symptoms && rc.derived_symptoms.length ? `<div class="kv"><span class="kv-k">Derived Downstream Symptoms</span>${rc.derived_symptoms.join('<br>')}</div>` : ''}
         </div>
       </div>
     `).join('');
@@ -738,12 +1067,15 @@ function renderResponse(r) {
   const proofsEl = document.getElementById('tab-proofs');
   if (r.proofs && r.proofs.length) {
     proofsEl.innerHTML = r.proofs.map(p =>
-      `<div class="proof-card">
-        <div class="proof-head"><span>${p.conclusion}</span><span class="pill">Layer ${p.layer} · ${p.entity}</span></div>
-        <div class="proof-grid">
-          <div class="proof-box"><span>Expected (Ideal)</span>${p.premise_ideal}</div>
-          <div class="proof-box"><span>Observed Reality</span>${p.premise_observed}</div>
-          <div class="proof-box"><span>Principle Rule</span><code>${p.rule}</code></div>
+      `<div class="dev-card">
+        <div class="card-top">
+          <span class="card-headline">${p.conclusion}</span>
+          <span class="tag">L${p.layer} · ${p.entity}</span>
+        </div>
+        <div class="kv-grid">
+          <div class="kv"><span class="kv-k">Ideal Principle</span>${p.premise_ideal}</div>
+          <div class="kv"><span class="kv-k">Observed</span>${p.premise_observed}</div>
+          <div class="kv"><span class="kv-k">Rule</span><code>${p.rule}</code></div>
         </div>
       </div>`
     ).join('');
@@ -761,8 +1093,17 @@ function renderResponse(r) {
     rowsEl.innerHTML = '<div style="color:var(--muted);font-size:13px">No rows returned.</div>';
   }
 
-  document.getElementById('tab-sql').innerHTML = `<pre>${JSON.stringify({ sql_emitted: r.sql_emitted || [], render_mode: r.render_mode, render_payload: r.render_payload }, null, 2)}</pre>`;
+  document.getElementById('tab-visual').innerHTML = renderVisualSection(r);
   document.getElementById('tab-trace').innerHTML = `<pre>${JSON.stringify(r.trace || [], null, 2)}</pre>`;
+}
+
+function exportLastJson() {
+  if (!lastResponse) { showToast('Run an analysis first'); return; }
+  const blob = new Blob([JSON.stringify(lastResponse, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${lastResponse.trace_id || 'agentneo'}.json`;
+  a.click();
 }
 
 async function createSubAgent() {
@@ -777,19 +1118,23 @@ async function createSubAgent() {
   const res = await apiFetch('/api/subagents', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
   if (!res.ok) return;
   const data = await res.json();
-  document.getElementById('saStatus').textContent = `Created ${data.subagent.id} (${data.subagent.name})`;
+  showToast(`Created sub-agent ${data.subagent.id}`);
+  await refreshState();
   await refreshSubAgents();
 }
 
 async function runSubAgentById(id) {
   const res = await apiFetch(`/api/subagents/${id}/run`, { method: 'POST' });
   if (!res.ok) return;
+  showToast(`Sub-agent ${id} completed`);
   await refreshSubAgents();
   await refreshAudit();
 }
 
 async function deleteSubAgentById(id) {
   await apiFetch(`/api/subagents/${id}`, { method: 'DELETE' });
+  showToast(`Removed sub-agent ${id}`);
+  await refreshState();
   await refreshSubAgents();
 }
 
@@ -799,17 +1144,17 @@ async function refreshSubAgents() {
   const data = await res.json();
   const list = document.getElementById('subagentList');
   if (!data.subagents.length) {
-    list.innerHTML = '<div style="color:var(--muted);font-size:13px">No sub-agents created yet.</div>';
+    list.innerHTML = '<div style="color:var(--muted);font-size:12px">No sub-agents registered yet.</div>';
   } else {
     list.innerHTML = data.subagents.map(s => `
-      <div class="sa-item">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);margin-bottom:8px;flex-wrap:wrap">
         <div>
-          <strong>${s.name}</strong> <span class="pill">${s.id} · ${s.role}</span><br>
-          <span style="font-size:12px;color:var(--muted)">Profile: ${s.profile_id} · "${s.question}"</span>
+          <div style="font-size:13px;font-weight:600">${s.name} <span class="tag">${s.id}</span></div>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px">${s.role} · ${s.profile_id} · "${s.question}"</div>
         </div>
-        <div style="display:flex;gap:8px">
-          <button class="primary sm" onclick="runSubAgentById('${s.id}')">Run</button>
-          <button class="sm" onclick="deleteSubAgentById('${s.id}')">Delete</button>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-primary btn-sm" onclick="runSubAgentById('${s.id}')">Run</button>
+          <button class="btn btn-sm" onclick="deleteSubAgentById('${s.id}')">Delete</button>
         </div>
       </div>
     `).join('');
@@ -826,12 +1171,21 @@ async function refreshAudit() {
 }
 
 function showTab(name, btn) {
-  ['logic','rows','sql','trace'].forEach(t => {
+  ['logic','rows','visual','trace'].forEach(t => {
     document.getElementById('tab-'+t).style.display = (t === name) ? 'block' : 'none';
   });
   document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
 }
+
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+    e.preventDefault();
+    document.getElementById('questionInput').focus();
+  } else if (e.key === 'Escape') {
+    closeAuthModal();
+  }
+});
 
 document.getElementById('userApiToken').value = getSavedToken();
 renderConnectorFields();
