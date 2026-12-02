@@ -416,3 +416,131 @@ async fn test_bug_report_regressions_all_six() {
         other => panic!("Expected Ok for HttpApi follow-up entity, got {:?}", other),
     }
 }
+
+#[tokio::test]
+async fn test_v5_deductive_logic_file_stdio_connectors_and_subagents() {
+    // 1. v5.3 Logical Engine: OSI 3-layer stack deduces L2 Root Cause & suppresses 2 upstream symptoms
+    let mut sup = Supervisor::new(None);
+    sup.set_active_profile("network_osi").unwrap();
+    let resp = sup.ask("s-logic", "Check anomalies in network traffic", ReasoningMode::Anomaly, Clearance::Internal).await;
+    match resp {
+        AgentResponse::Ok { root_causes, suppressed_symptoms_count, .. } => {
+            assert_eq!(suppressed_symptoms_count, 2);
+            let rc = root_causes.iter().find(|r| r.entity == "10.4.2.19").expect("expected root cause");
+            assert_eq!(rc.root_layer, 2);
+            assert_eq!(rc.rule_id, "HORN_CAUSAL_STACK_3_LAYER");
+            assert!(rc.causal_path.contains("L2(osi_l2_eth_debug) -> L4(osi_l4_tcp_debug) -> L7(osi_l7_http_debug)"));
+            assert_eq!(rc.derived_symptoms.len(), 2);
+        }
+        other => panic!("Expected Ok, got {:?}", other),
+    }
+
+    // 2. Start GUI server with Restricted token to test FileStream, StdioSubprocess, and Sub-Agents APIs
+    let auth = AuthRegistry::from_env_and_args(Some("v5-admin".into()), vec!["tok_pub:bob:public".into()]);
+    let shared: SharedSupervisor = Arc::new(Mutex::new(Supervisor::new(None)));
+    let app = build_router_with_auth(shared, auth);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+
+    let client = reqwest::Client::new();
+    let base = format!("http://{}", addr);
+
+    // 2a. v5.2 FileStream CSV probe + bind + anomaly query
+    let csv_path = std::env::temp_dir().join("agentneo_test_v5.csv");
+    std::fs::write(&csv_path, "service,latency_ms\napi-a,10\napi-b,12\napi-c,11\napi-bad,920\n").unwrap();
+    let csv_str = csv_path.to_string_lossy().to_string();
+
+    let probe_f = client
+        .post(format!("{}/api/probe/file", base))
+        .header("X-AgentNeo-Key", "v5-admin")
+        .json(&json!({ "path": csv_str, "format": "csv" }))
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(probe_f["ok"], true);
+    assert_eq!(probe_f["row_count"], 4);
+
+    let bind_f = client
+        .post(format!("{}/api/connectors/file", base))
+        .header("X-AgentNeo-Key", "v5-admin")
+        .json(&json!({
+            "profile_id": "csv_ops",
+            "company_name": "CSV Ops",
+            "adapter_id": "csv_stream",
+            "path": csv_str,
+            "format": "csv",
+            "layer": 7,
+            "archetype": "baseline_envelope",
+            "entity_field": "service",
+            "metric_or_state_field": "latency_ms"
+        }))
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(bind_f["ok"], true);
+
+    let ask_csv = client
+        .post(format!("{}/api/ask", base))
+        .header("X-AgentNeo-Key", "v5-admin")
+        .json(&json!({ "question": "Check anomalies in traffic", "profile_id": "csv_ops" }))
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert!(ask_csv["deviations"].as_array().unwrap().iter().any(|d| d["entity"] == "api-bad"));
+    let _ = std::fs::remove_file(&csv_path);
+
+    // 2b. v5.2 StdioSubprocess adapter using Node.js speaking protocol/adapter_protocol.json
+    let node_script = "process.stdin.once('data',()=>{console.log(JSON.stringify({rows:[{entity:'n1',latency_ms:5},{entity:'n2',latency_ms:6},{entity:'n3',latency_ms:7},{entity:'n-spike',latency_ms:777}]}))})";
+    let bind_stdio = client
+        .post(format!("{}/api/connectors/stdio", base))
+        .header("X-AgentNeo-Key", "v5-admin")
+        .json(&json!({
+            "profile_id": "stdio_ops",
+            "company_name": "Stdio Subprocess Ops",
+            "adapter_id": "node_stdio",
+            "command": "node",
+            "args": ["-e", node_script],
+            "layer": 7,
+            "archetype": "baseline_envelope",
+            "entity_field": "entity",
+            "metric_or_state_field": "latency_ms"
+        }))
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(bind_stdio["ok"], true);
+
+    let ask_stdio = client
+        .post(format!("{}/api/ask", base))
+        .header("X-AgentNeo-Key", "v5-admin")
+        .json(&json!({ "question": "Check anomalies", "profile_id": "stdio_ops" }))
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert!(ask_stdio["deviations"].as_array().unwrap().iter().any(|d| d["entity"] == "n-spike"));
+
+    // 3. v5.4 Sub-Agents: Public user blocked (403); admin creates, runs, lists, deletes
+    let pub_sa = client
+        .post(format!("{}/api/subagents", base))
+        .header("X-AgentNeo-Key", "tok_pub")
+        .json(&json!({ "name": "x", "role": "x", "profile_id": "network_osi", "question": "Check anomalies" }))
+        .send().await.unwrap();
+    assert_eq!(pub_sa.status(), StatusCode::FORBIDDEN);
+
+    let created = client
+        .post(format!("{}/api/subagents", base))
+        .header("X-AgentNeo-Key", "v5-admin")
+        .json(&json!({
+            "name": "OSI Watchdog",
+            "role": "Root-Cause Investigator",
+            "profile_id": "network_osi",
+            "question": "Check anomalies in network traffic",
+            "mode": "anomaly"
+        }))
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    let sa_id = created["subagent"]["id"].as_str().unwrap().to_string();
+
+    let ran = client
+        .post(format!("{}/api/subagents/{}/run", base, sa_id))
+        .header("X-AgentNeo-Key", "v5-admin")
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(ran["ok"], true);
+    assert!(ran["report"]["root_causes_count"].as_u64().unwrap() >= 1);
+
+    let deleted = client
+        .delete(format!("{}/api/subagents/{}", base, sa_id))
+        .header("X-AgentNeo-Key", "v5-admin")
+        .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(deleted["ok"], true);
+}

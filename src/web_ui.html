@@ -10,6 +10,7 @@
     --text: #eef2f8; --muted: #8e9bb3; --accent: #4f8cff; --accent-soft: rgba(79,140,255,0.14);
     --ok: #2ecc71; --ok-soft: rgba(46,204,113,0.12);
     --warn: #f1c40f; --bad: #ff5c5c; --bad-soft: rgba(255,92,92,0.10);
+    --purple: #b388ff; --purple-soft: rgba(179,136,255,0.12);
     --radius: 12px;
   }
   * { box-sizing: border-box; }
@@ -18,7 +19,6 @@
     background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column;
   }
 
-  /* Top Navigation */
   .topbar {
     height: 60px; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--border);
     display: flex; align-items: center; justify-content: space-between; gap: 16px; position: sticky; top: 0; z-index: 10;
@@ -28,9 +28,9 @@
   .brand-name { font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
   .brand-sub { color: var(--muted); font-size: 12px; }
 
-  .nav-pills { display: flex; gap: 6px; background: var(--bg); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
+  .nav-pills { display: flex; gap: 4px; background: var(--bg); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
   .nav-btn {
-    background: transparent; border: none; color: var(--muted); padding: 7px 14px; border-radius: 7px;
+    background: transparent; border: none; color: var(--muted); padding: 7px 12px; border-radius: 7px;
     font-size: 13px; font-weight: 500; cursor: pointer; transition: all .15s;
   }
   .nav-btn:hover { color: var(--text); }
@@ -44,12 +44,10 @@
   .pill.ok { border-color: rgba(46,204,113,0.4); color: var(--ok); background: var(--ok-soft); }
   .pill.warn { border-color: rgba(241,196,15,0.5); color: var(--warn); }
 
-  /* Layout */
-  .container { width: 100%; max-width: 1040px; margin: 0 auto; padding: 28px 24px 60px; flex: 1; }
+  .container { width: 100%; max-width: 1060px; margin: 0 auto; padding: 28px 24px 60px; flex: 1; }
   .view { display: none; flex-direction: column; gap: 20px; }
   .view.active { display: flex; }
 
-  /* Inputs & Buttons */
   input, select, button {
     font-family: inherit; font-size: 13px; border-radius: 9px; border: 1px solid var(--border);
     background: var(--bg); color: var(--text); padding: 10px 12px; min-width: 0;
@@ -60,12 +58,10 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.sm { padding: 6px 12px; font-size: 12px; border-radius: 7px; }
 
-  /* Cards */
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
   .card-title { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
   .card-desc { font-size: 12px; color: var(--muted); margin: 0 0 14px; }
 
-  /* Domain Bar */
   .domain-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .domain-chips { display: flex; gap: 8px; flex-wrap: wrap; }
   .domain-chip {
@@ -74,7 +70,6 @@
   }
   .domain-chip.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
-  /* Search / Ask Box */
   .ask-box {
     background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px;
     display: flex; flex-direction: column; gap: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.25);
@@ -89,7 +84,10 @@
   }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
 
-  /* Proof Cards */
+  .root-card {
+    border: 1px solid rgba(179,136,255,0.35); border-left: 4px solid var(--purple);
+    background: var(--purple-soft); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px;
+  }
   .proof-card {
     border: 1px solid rgba(255,92,92,0.28); border-left: 4px solid var(--bad);
     background: var(--bad-soft); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px;
@@ -99,7 +97,6 @@
   .proof-box { background: rgba(11,15,23,0.65); padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); }
   .proof-box span { display: block; color: var(--muted); font-size: 11px; margin-bottom: 2px; }
 
-  /* Tabs inside Result Card */
   .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; flex-wrap: wrap; }
   .tab { background: transparent; border: none; color: var(--muted); padding: 6px 12px; border-radius: 7px; font-size: 12px; cursor: pointer; }
   .tab.active { background: var(--surface-2); color: var(--text); }
@@ -109,7 +106,6 @@
   th { color: var(--muted); font-weight: 600; }
   pre { background: var(--bg); padding: 12px; border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; font-size: 12px; margin: 0; }
 
-  /* Wizard Grid */
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .field { display: flex; flex-direction: column; gap: 5px; }
   .field label { font-size: 12px; color: var(--muted); font-weight: 500; }
@@ -118,7 +114,11 @@
     color: var(--accent); align-items: center; justify-content: center; font-size: 12px; font-weight: 700; margin-right: 6px;
   }
 
-  /* Modal */
+  .sa-item {
+    border: 1px solid var(--border); background: var(--bg); border-radius: 10px; padding: 12px 14px;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap;
+  }
+
   .modal-backdrop {
     position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none;
     align-items: center; justify-content: center; z-index: 50; padding: 16px;
@@ -146,8 +146,9 @@
 
     <div class="nav-pills">
       <button class="nav-btn active" onclick="switchView('ask', this)">1. Ask &amp; Reason</button>
-      <button class="nav-btn" onclick="switchView('connect', this)">2. Connect API</button>
-      <button class="nav-btn" onclick="switchView('tree', this)">3. Tree &amp; Audit</button>
+      <button class="nav-btn" onclick="switchView('connect', this)">2. Connect Data</button>
+      <button class="nav-btn" onclick="switchView('subagents', this)">3. Sub-Agents</button>
+      <button class="nav-btn" onclick="switchView('tree', this)">4. Tree &amp; Audit</button>
     </div>
 
     <div class="top-actions">
@@ -167,8 +168,8 @@
 
       <div class="ask-box">
         <div class="ask-row">
-          <select id="modeSelect" style="width:190px">
-            <option value="anomaly">Anomaly Check (Otto-Cycle)</option>
+          <select id="modeSelect" style="width:205px">
+            <option value="anomaly">Logical Analysis (Otto-Cycle)</option>
             <option value="audit">Audit &amp; Trace Only</option>
           </select>
           <input id="questionInput" placeholder="Ask a question in plain English (e.g. Check anomalies in network traffic)..." value="Check anomalies in network traffic" onkeydown="if(event.key==='Enter') askAgent()" />
@@ -194,59 +195,55 @@
 
       <div class="card">
         <div class="tabs">
-          <button class="tab active" onclick="showTab('proofs', this)">Anomaly Proofs</button>
+          <button class="tab active" onclick="showTab('logic', this)">Logical Root Causes &amp; Proofs</button>
           <button class="tab" onclick="showTab('rows', this)">Observed Data</button>
           <button class="tab" onclick="showTab('sql', this)">Emitted SQL &amp; Render</button>
           <button class="tab" onclick="showTab('trace', this)">Execution Trace</button>
         </div>
-        <div id="tab-proofs"><div style="color:var(--muted);font-size:13px">Run a check above to see deterministic Ideal-vs-Observed proofs.</div></div>
+        <div id="tab-logic">
+          <div id="rootCausesBox"></div>
+          <div id="tab-proofs"><div style="color:var(--muted);font-size:13px">Run a check above to see deduced Root Causes and Ideal-vs-Observed proofs.</div></div>
+        </div>
         <div id="tab-rows" style="display:none"></div>
         <div id="tab-sql" style="display:none"></div>
         <div id="tab-trace" style="display:none"></div>
       </div>
     </section>
 
-    <!-- VIEW 2: CONNECT API (3-STEP WIZARD) -->
+    <!-- VIEW 2: CONNECT DATA (HTTP API / FILE STREAM / SQL / SUBPROCESS) -->
     <section id="view-connect" class="view">
       <div class="card">
-        <h3 class="card-title"><span class="step-badge">1</span>Where is your company's internal debug or telemetry API?</h3>
-        <p class="card-desc">AgentNeo never stores your data. It watches your endpoint live using your corporate authentication.</p>
-        <div class="grid-2">
-          <div class="field"><label>Company / Service Name</label><input id="cfgCompany" value="My Internal API"></div>
-          <div class="field"><label>Profile ID (short slug)</label><input id="cfgProfileId" value="custom_api"></div>
-          <div class="field"><label>Endpoint URL &amp; Port</label><input id="cfgUrl" placeholder="http(s)://host:port/debug/events"></div>
-          <div class="field"><label>HTTP Method</label><select id="cfgMethod"><option value="GET">GET</option><option value="POST">POST</option></select></div>
+        <h3 class="card-title"><span class="step-badge">1</span>Choose Connector Type &amp; Source</h3>
+        <p class="card-desc">AgentNeo watches your company source live without copying data centrally.</p>
+        <div class="grid-2" style="margin-bottom:12px">
           <div class="field">
-            <label>Authentication Scheme</label>
-            <select id="cfgAuthType" onchange="renderAuthInputs()">
-              <option value="bearer">Bearer / JWT Token</option>
-              <option value="api_key_header">API Key Header</option>
-              <option value="basic">HTTP Basic Auth</option>
-              <option value="oauth2_client_credentials">OAuth2 Client Credentials</option>
-              <option value="query_param">Query Param API Key</option>
-              <option value="none">None (Open Local Mock)</option>
+            <label>Connector Type</label>
+            <select id="connKind" onchange="renderConnectorFields()">
+              <option value="http">HTTP / REST Internal Debug API</option>
+              <option value="file">Local File / Log Stream (CSV, JSONL, JSON, Syslog)</option>
+              <option value="sql">SQL Database / ClickHouse HTTP (SELECT-only)</option>
+              <option value="stdio">External Subprocess SDK (Python / Go / Node)</option>
             </select>
           </div>
-          <div class="field"><label>JSON Array Path (optional)</label><input id="cfgRespPath" placeholder="e.g. data.items (auto-detects rows/data)"></div>
+          <div class="field"><label>Company / Service Name</label><input id="cfgCompany" value="My Data Source"></div>
+          <div class="field"><label>Profile ID (short slug)</label><input id="cfgProfileId" value="custom_source"></div>
+          <div class="field"><label>Adapter Node ID</label><input id="cfgAdapterId" value="custom_node"></div>
         </div>
-        <div id="outboundAuthFields" class="grid-2" style="margin-top:12px"></div>
-        <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--muted)">
-          <input type="checkbox" id="cfgTlsInsecure" style="width:auto"> Allow self-signed internal TLS certificates
-        </label>
+
+        <div id="connectorSpecificFields"></div>
       </div>
 
       <div class="card">
-        <h3 class="card-title"><span class="step-badge">2</span>Test connection &amp; discover fields</h3>
-        <p class="card-desc">Probe the endpoint to verify authentication and automatically populate your Entity and Metric fields.</p>
+        <h3 class="card-title"><span class="step-badge">2</span>Test Connection &amp; Discover Fields</h3>
+        <p class="card-desc">Probe your API or File source to validate access and auto-fill Entity and Metric fields.</p>
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-          <button onclick="probeCustomApi()">Test &amp; Probe Endpoint</button>
+          <button onclick="probeConnector()">Test &amp; Probe Source</button>
           <span id="probeStatus" style="font-size:12px;color:var(--muted)">Not probed yet.</span>
         </div>
       </div>
 
       <div class="card">
-        <h3 class="card-title"><span class="step-badge">3</span>Choose what "Ideal" looks like (Otto-Cycle Principle)</h3>
-        <p class="card-desc">Map your API fields to a universal anomaly principle and activate it in AgentNeo.</p>
+        <h3 class="card-title"><span class="step-badge">3</span>Choose What "Ideal" Looks Like (Otto-Cycle Principle)</h3>
         <div class="grid-2">
           <div class="field">
             <label>Principle Archetype</label>
@@ -258,20 +255,54 @@
             </select>
           </div>
           <div class="field"><label>System Layer (1–7)</label><input id="cfgLayer" type="number" min="1" max="7" value="7"></div>
-          <div class="field"><label>Entity Field (e.g. src_ip, order_id)</label><input id="cfgEntity" value="entity"></div>
-          <div class="field"><label>Metric or State Field (e.g. latency_ms)</label><input id="cfgMetric" value="value"></div>
+          <div class="field"><label>Entity Field</label><input id="cfgEntity" value="entity"></div>
+          <div class="field"><label>Metric or State Field</label><input id="cfgMetric" value="value"></div>
           <div class="field"><label>Tolerance (key=value)</label><input id="cfgTol" value="mad_k=3.0"></div>
           <div class="field"><label>Allowed States (comma-separated, optional)</label><input id="cfgStates" placeholder="e.g. OK,ESTABLISHED"></div>
-          <div class="field"><label>Adapter Node ID</label><input id="cfgAdapterId" value="custom_api_node"></div>
         </div>
         <div style="margin-top:16px;display:flex;gap:10px;align-items:center">
-          <button class="primary" id="btnBind" onclick="bindCustomApi()">Save &amp; Start Watching</button>
+          <button class="primary" id="btnBind" onclick="bindConnector()">Save &amp; Start Watching</button>
           <span id="bindStatus" style="font-size:12px;color:var(--ok)"></span>
         </div>
       </div>
     </section>
 
-    <!-- VIEW 3: TREE & AUDIT -->
+    <!-- VIEW 3: SUB-AGENTS -->
+    <section id="view-subagents" class="view">
+      <div class="card">
+        <h3 class="card-title">Create Deterministic Sub-Agent</h3>
+        <p class="card-desc">Spawn a scoped worker agent for a domain profile or external subprocess script (`protocol/adapter_protocol.json`).</p>
+        <div class="grid-2">
+          <div class="field"><label>Sub-Agent Name</label><input id="saName" placeholder="e.g. L2 Packet Watchdog" value="Packet Watchdog"></div>
+          <div class="field"><label>Role</label><input id="saRole" placeholder="e.g. OSI Root-Cause Auditor" value="Network Root-Cause Auditor"></div>
+          <div class="field"><label>Target Profile</label><select id="saProfile"></select></div>
+          <div class="field">
+            <label>Reasoning Mode</label>
+            <select id="saMode">
+              <option value="anomaly">Logical Analysis (Anomaly)</option>
+              <option value="audit">Audit Trace Only</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column:1/-1"><label>Scoped Question / Watch Prompt</label><input id="saQuestion" value="Check anomalies in network traffic"></div>
+          <div class="field" style="grid-column:1/-1"><label>Optional External Subprocess Command (Restricted clearance only)</label><input id="saCmd" placeholder="Leave empty for in-process deterministic sub-agent (or e.g. python3 adapters/python_sdk/agentneo_adapter.py)"></div>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
+          <button class="primary" id="btnCreateSubAgent" onclick="createSubAgent()">Create Sub-Agent</button>
+          <span id="saStatus" style="font-size:12px;color:var(--ok)"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Registered Sub-Agents &amp; Execution Reports</h3>
+        <div id="subagentList"><div style="color:var(--muted);font-size:13px">No sub-agents created yet.</div></div>
+        <div style="margin-top:14px">
+          <div class="ex-label" style="margin-bottom:6px">Recent Sub-Agent Reports</div>
+          <div id="subagentReports"><pre>[]</pre></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: TREE & AUDIT -->
     <section id="view-tree" class="view">
       <div class="card">
         <h3 class="card-title">Context Tree ("Police Nodes") &amp; Enterprise Connectors</h3>
@@ -280,7 +311,7 @@
       </div>
       <div class="card">
         <h3 class="card-title">WORM Audit Log &amp; Miss-Capture Queue</h3>
-        <p class="card-desc">Every query records who asked, what nodes were routed, and any rejected/clarified misses.</p>
+        <p class="card-desc">Every query and sub-agent run records who asked, what nodes were routed, and any rejected/clarified misses.</p>
         <div id="tab-audit"></div>
       </div>
     </section>
@@ -293,14 +324,14 @@
         <h3 style="margin:0;font-size:16px">AgentNeo API Security</h3>
         <button class="sm" onclick="closeAuthModal()">Close</button>
       </div>
-      <p style="margin:0;font-size:12px;color:var(--muted)" id="authModalDesc">
+      <p style="margin:0;font-size:12px;color:var(--muted)">
         Enter an API token to authenticate, or lock this local instance with a new admin token.
       </p>
       <div class="field">
         <label>User API Token (sent as X-AgentNeo-Key)</label>
         <input id="userApiToken" type="password" placeholder="Enter API token">
       </div>
-      <div class="field" id="clearanceRow">
+      <div class="field">
         <label>Clearance Level (when locking an open local server)</label>
         <select id="userClearance">
           <option value="restricted">Restricted (Full Access)</option>
@@ -323,9 +354,10 @@ function openAuthModal() { document.getElementById('authModal').classList.add('o
 function closeAuthModal() { document.getElementById('authModal').classList.remove('open'); }
 
 function switchView(name, btn) {
-  ['ask', 'connect', 'tree'].forEach(v => document.getElementById('view-' + v).classList.toggle('active', v === name));
+  ['ask', 'connect', 'subagents', 'tree'].forEach(v => document.getElementById('view-' + v).classList.toggle('active', v === name));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
+  if (name === 'subagents') refreshSubAgents();
 }
 
 async function apiFetch(url, options = {}) {
@@ -345,8 +377,73 @@ async function apiFetch(url, options = {}) {
   return res;
 }
 
+function renderConnectorFields() {
+  const kind = document.getElementById('connKind').value;
+  const box = document.getElementById('connectorSpecificFields');
+  if (kind === 'http') {
+    box.innerHTML = `
+      <div class="grid-2">
+        <div class="field"><label>Endpoint URL &amp; Port</label><input id="cfgUrl" placeholder="http(s)://host:port/debug/events"></div>
+        <div class="field"><label>HTTP Method</label><select id="cfgMethod"><option value="GET">GET</option><option value="POST">POST</option></select></div>
+        <div class="field">
+          <label>Authentication Scheme</label>
+          <select id="cfgAuthType" onchange="renderAuthInputs()">
+            <option value="bearer">Bearer / JWT Token</option>
+            <option value="api_key_header">API Key Header</option>
+            <option value="basic">HTTP Basic Auth</option>
+            <option value="oauth2_client_credentials">OAuth2 Client Credentials</option>
+            <option value="query_param">Query Param API Key</option>
+            <option value="none">None (Open Local Mock)</option>
+          </select>
+        </div>
+        <div class="field"><label>JSON Array Path (optional)</label><input id="cfgRespPath" placeholder="e.g. data.items"></div>
+      </div>
+      <div id="outboundAuthFields" class="grid-2" style="margin-top:10px"></div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:var(--muted)">
+        <input type="checkbox" id="cfgTlsInsecure" style="width:auto"> Allow self-signed internal TLS certificates
+      </label>`;
+    renderAuthInputs();
+  } else if (kind === 'file') {
+    box.innerHTML = `
+      <div class="grid-2">
+        <div class="field"><label>Local File Path</label><input id="cfgFilePath" placeholder="/var/log/app.jsonl or C:\\logs\\traffic.csv"></div>
+        <div class="field"><label>Format</label>
+          <select id="cfgFileFormat">
+            <option value="csv">CSV (with header row)</option>
+            <option value="jsonl">JSONL / NDJSON</option>
+            <option value="json">JSON Array/Object</option>
+            <option value="syslog">Syslog</option>
+          </select>
+        </div>
+      </div>`;
+  } else if (kind === 'sql') {
+    box.innerHTML = `
+      <div class="grid-2">
+        <div class="field"><label>SQL Engine</label>
+          <select id="cfgSqlEngine">
+            <option value="clickhouse_http">ClickHouse HTTP (:8123)</option>
+            <option value="postgres">PostgreSQL (psql CLI)</option>
+            <option value="mysql">MySQL (mysql CLI)</option>
+            <option value="sqlite">SQLite (sqlite3 CLI)</option>
+          </select>
+        </div>
+        <div class="field"><label>DSN / Endpoint URL</label><input id="cfgSqlDsn" placeholder="http://127.0.0.1:8123 or postgres://readonly@host/db"></div>
+        <div class="field"><label>Table Name (SELECT-only)</label><input id="cfgSqlTable" placeholder="events_table"></div>
+        <div class="field"><label>Bearer Token (optional, ClickHouse)</label><input id="cfgSqlToken" type="password" placeholder="optional"></div>
+      </div>`;
+  } else {
+    box.innerHTML = `
+      <div class="grid-2">
+        <div class="field"><label>Executable Command</label><input id="cfgStdioCmd" placeholder="python3 or node"></div>
+        <div class="field"><label>Arguments (space-separated)</label><input id="cfgStdioArgs" placeholder="adapters/python_sdk/agentneo_adapter.py"></div>
+      </div>`;
+  }
+}
+
 function renderAuthInputs() {
-  const kind = document.getElementById('cfgAuthType').value;
+  const el = document.getElementById('cfgAuthType');
+  if (!el) return;
+  const kind = el.value;
   const box = document.getElementById('outboundAuthFields');
   if (kind === 'bearer') {
     box.innerHTML = `<div class="field" style="grid-column:1/-1"><label>Bearer / JWT Token</label><input id="authBearerToken" type="password" placeholder="eyJ..."></div>`;
@@ -368,7 +465,9 @@ function renderAuthInputs() {
 }
 
 function buildOutboundAuth() {
-  const kind = document.getElementById('cfgAuthType').value;
+  const el = document.getElementById('cfgAuthType');
+  if (!el) return { auth_type: 'none' };
+  const kind = el.value;
   if (kind === 'bearer') return { auth_type: 'bearer', token: document.getElementById('authBearerToken').value };
   if (kind === 'api_key_header') return { auth_type: 'api_key_header', header_name: document.getElementById('authKeyHeader').value, api_key: document.getElementById('authKeyVal').value };
   if (kind === 'basic') return { auth_type: 'basic', username: document.getElementById('authBasicUser').value, password: document.getElementById('authBasicPass').value };
@@ -428,7 +527,9 @@ async function refreshState() {
   }
 
   const sel = document.getElementById('profileSelect');
+  const saSel = document.getElementById('saProfile');
   sel.innerHTML = '';
+  saSel.innerHTML = '';
   const chips = document.getElementById('domainChips');
   chips.innerHTML = '';
   data.profiles.forEach(p => {
@@ -438,12 +539,17 @@ async function refreshState() {
     if (p.profile_id === data.active_profile_id) opt.selected = true;
     sel.appendChild(opt);
 
+    const opt2 = opt.cloneNode(true);
+    saSel.appendChild(opt2);
+
     const dc = document.createElement('button');
     dc.className = 'domain-chip' + (p.profile_id === data.active_profile_id ? ' active' : '');
     dc.textContent = p.company_name;
     dc.onclick = () => selectProfile(p.profile_id);
     chips.appendChild(dc);
   });
+  sel.value = data.active_profile_id;
+  saSel.value = data.active_profile_id;
   sel.onchange = () => selectProfile(sel.value);
 
   document.getElementById('adapterList').innerHTML = data.adapters.map(a =>
@@ -451,34 +557,120 @@ async function refreshState() {
   ).join('');
 }
 
-async function probeCustomApi() {
+async function probeConnector() {
+  const kind = document.getElementById('connKind').value;
   const statusEl = document.getElementById('probeStatus');
-  statusEl.textContent = 'Probing endpoint...';
-  const res = await apiFetch('/api/probe', {
-    method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({
+  if (kind === 'http') {
+    statusEl.textContent = 'Probing HTTP endpoint...';
+    const res = await apiFetch('/api/probe', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        url: document.getElementById('cfgUrl').value,
+        method: document.getElementById('cfgMethod').value,
+        auth: buildOutboundAuth(),
+        tls_insecure_skip_verify: document.getElementById('cfgTlsInsecure').checked,
+        response_path: document.getElementById('cfgRespPath').value || null
+      })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      statusEl.textContent = `Connected (${data.latency_ms} ms, ${data.row_count} rows). Fields: ${data.fields.join(', ')}`;
+      if (data.fields.length >= 1) document.getElementById('cfgEntity').value = data.fields[0];
+      if (data.fields.length >= 2) document.getElementById('cfgMetric').value = data.fields[1];
+    } else {
+      statusEl.textContent = `Error: ${data.error}`;
+    }
+  } else if (kind === 'file') {
+    statusEl.textContent = 'Probing local file stream...';
+    const res = await apiFetch('/api/probe/file', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        path: document.getElementById('cfgFilePath').value,
+        format: document.getElementById('cfgFileFormat').value
+      })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      statusEl.textContent = `Readable (${data.row_count} rows). Fields: ${data.fields.join(', ')}`;
+      if (data.fields.length >= 1) document.getElementById('cfgEntity').value = data.fields[0];
+      if (data.fields.length >= 2) document.getElementById('cfgMetric').value = data.fields[1];
+    } else {
+      statusEl.textContent = `Error: ${data.error}`;
+    }
+  } else {
+    statusEl.textContent = 'Ready to bind directly in Step 3.';
+  }
+}
+
+async function bindConnector() {
+  const kind = document.getElementById('connKind').value;
+  const tolRaw = document.getElementById('cfgTol').value.trim();
+  const tolerances = {};
+  if (tolRaw.includes('=')) {
+    const [k, v] = tolRaw.split('=');
+    const num = parseFloat(v);
+    if (!Number.isNaN(num)) tolerances[k.trim()] = num;
+  }
+  const statesRaw = document.getElementById('cfgStates').value.trim();
+  const allowed_states = statesRaw ? statesRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+
+  const common = {
+    profile_id: document.getElementById('cfgProfileId').value,
+    company_name: document.getElementById('cfgCompany').value,
+    adapter_id: document.getElementById('cfgAdapterId').value,
+    layer: parseInt(document.getElementById('cfgLayer').value, 10) || 7,
+    archetype: document.getElementById('cfgArchetype').value,
+    entity_field: document.getElementById('cfgEntity').value,
+    metric_or_state_field: document.getElementById('cfgMetric').value,
+    tolerances,
+    allowed_states
+  };
+
+  let endpoint = '/api/bindings';
+  let payload = common;
+  if (kind === 'http') {
+    payload = Object.assign({}, common, {
       url: document.getElementById('cfgUrl').value,
       method: document.getElementById('cfgMethod').value,
       auth: buildOutboundAuth(),
       tls_insecure_skip_verify: document.getElementById('cfgTlsInsecure').checked,
       response_path: document.getElementById('cfgRespPath').value || null
-    })
-  });
-  if (!res.ok) { statusEl.textContent = `HTTP ${res.status}`; return; }
-  const data = await res.json();
-  if (data.ok) {
-    statusEl.textContent = `Connected (${data.latency_ms} ms, ${data.row_count} rows). Fields: ${data.fields.join(', ')}`;
-    if (data.fields.length >= 1) document.getElementById('cfgEntity').value = data.fields[0];
-    if (data.fields.length >= 2) document.getElementById('cfgMetric').value = data.fields[1];
+    });
+  } else if (kind === 'file') {
+    endpoint = '/api/connectors/file';
+    payload = Object.assign({}, common, {
+      path: document.getElementById('cfgFilePath').value,
+      format: document.getElementById('cfgFileFormat').value
+    });
+  } else if (kind === 'sql') {
+    endpoint = '/api/connectors/sql';
+    const tok = document.getElementById('cfgSqlToken').value.trim();
+    payload = Object.assign({}, common, {
+      engine: document.getElementById('cfgSqlEngine').value,
+      dsn: document.getElementById('cfgSqlDsn').value,
+      table: document.getElementById('cfgSqlTable').value,
+      auth: tok ? { auth_type: 'bearer', token: tok } : { auth_type: 'none' }
+    });
   } else {
-    statusEl.textContent = `Error: ${data.error}`;
+    endpoint = '/api/connectors/stdio';
+    const argsRaw = document.getElementById('cfgStdioArgs').value.trim();
+    payload = Object.assign({}, common, {
+      command: document.getElementById('cfgStdioCmd').value,
+      args: argsRaw ? argsRaw.split(/\s+/) : []
+    });
   }
+
+  const res = await apiFetch(endpoint, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+  if (!res.ok) return;
+  document.getElementById('bindStatus').textContent = `Saved '${common.company_name}'!`;
+  await refreshState();
+  switchView('ask', document.querySelector('.nav-btn'));
 }
 
 async function quickAsk(q, pid) {
   document.getElementById('questionInput').value = q;
   if (pid) await selectProfile(pid);
-  showTab('proofs', document.querySelector('.tab'));
+  showTab('logic', document.querySelector('.tab'));
   askAgent(pid);
 }
 
@@ -507,40 +699,6 @@ async function sendClarify(slot, value) {
   refreshAudit();
 }
 
-async function bindCustomApi() {
-  const tolRaw = document.getElementById('cfgTol').value.trim();
-  const tolerances = {};
-  if (tolRaw.includes('=')) {
-    const [k, v] = tolRaw.split('=');
-    const num = parseFloat(v);
-    if (!Number.isNaN(num)) tolerances[k.trim()] = num;
-  }
-  const statesRaw = document.getElementById('cfgStates').value.trim();
-  const allowed_states = statesRaw ? statesRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
-
-  const payload = {
-    profile_id: document.getElementById('cfgProfileId').value,
-    company_name: document.getElementById('cfgCompany').value,
-    adapter_id: document.getElementById('cfgAdapterId').value,
-    url: document.getElementById('cfgUrl').value,
-    method: document.getElementById('cfgMethod').value,
-    auth: buildOutboundAuth(),
-    tls_insecure_skip_verify: document.getElementById('cfgTlsInsecure').checked,
-    response_path: document.getElementById('cfgRespPath').value || null,
-    layer: parseInt(document.getElementById('cfgLayer').value, 10) || 7,
-    archetype: document.getElementById('cfgArchetype').value,
-    entity_field: document.getElementById('cfgEntity').value,
-    metric_or_state_field: document.getElementById('cfgMetric').value,
-    tolerances,
-    allowed_states
-  };
-  const res = await apiFetch('/api/bindings', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
-  if (!res.ok) return;
-  document.getElementById('bindStatus').textContent = `Saved! Switched to '${payload.company_name}'.`;
-  await refreshState();
-  switchView('ask', document.querySelector('.nav-btn'));
-}
-
 function renderResponse(r) {
   const sum = document.getElementById('summaryText');
   const clar = document.getElementById('clarifyBox');
@@ -558,6 +716,25 @@ function renderResponse(r) {
     route.textContent = `${r.trace_id} · Watched ${r.routed_nodes.length} source(s) · ${r.dormant_nodes.length} dormant`;
   }
 
+  const rcBox = document.getElementById('rootCausesBox');
+  if (r.root_causes && r.root_causes.length) {
+    rcBox.innerHTML = r.root_causes.map(rc => `
+      <div class="root-card">
+        <div class="proof-head">
+          <span>${rc.conclusion}</span>
+          <span class="pill ok">${rc.rule_id} · ${rc.causal_path}</span>
+        </div>
+        <div class="proof-grid">
+          <div class="proof-box"><span>Premises (Logical Chain)</span>${rc.premises.join('<br>')}</div>
+          <div class="proof-box"><span>Counterfactual Justification</span>${rc.counterfactual}</div>
+          ${rc.derived_symptoms && rc.derived_symptoms.length ? `<div class="proof-box"><span>Derived Downstream Symptoms</span>${rc.derived_symptoms.join('<br>')}</div>` : ''}
+        </div>
+      </div>
+    `).join('');
+  } else {
+    rcBox.innerHTML = '';
+  }
+
   const proofsEl = document.getElementById('tab-proofs');
   if (r.proofs && r.proofs.length) {
     proofsEl.innerHTML = r.proofs.map(p =>
@@ -571,7 +748,7 @@ function renderResponse(r) {
       </div>`
     ).join('');
   } else {
-    proofsEl.innerHTML = '<div style="color:var(--muted);font-size:13px">No anomaly proofs emitted for this run.</div>';
+    proofsEl.innerHTML = '<div style="color:var(--muted);font-size:13px">No raw deviations emitted for this run.</div>';
   }
 
   const rowsEl = document.getElementById('tab-rows');
@@ -588,6 +765,58 @@ function renderResponse(r) {
   document.getElementById('tab-trace').innerHTML = `<pre>${JSON.stringify(r.trace || [], null, 2)}</pre>`;
 }
 
+async function createSubAgent() {
+  const payload = {
+    name: document.getElementById('saName').value,
+    role: document.getElementById('saRole').value,
+    profile_id: document.getElementById('saProfile').value,
+    mode: document.getElementById('saMode').value,
+    question: document.getElementById('saQuestion').value,
+    subprocess_cmd: document.getElementById('saCmd').value.trim() || null
+  };
+  const res = await apiFetch('/api/subagents', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+  if (!res.ok) return;
+  const data = await res.json();
+  document.getElementById('saStatus').textContent = `Created ${data.subagent.id} (${data.subagent.name})`;
+  await refreshSubAgents();
+}
+
+async function runSubAgentById(id) {
+  const res = await apiFetch(`/api/subagents/${id}/run`, { method: 'POST' });
+  if (!res.ok) return;
+  await refreshSubAgents();
+  await refreshAudit();
+}
+
+async function deleteSubAgentById(id) {
+  await apiFetch(`/api/subagents/${id}`, { method: 'DELETE' });
+  await refreshSubAgents();
+}
+
+async function refreshSubAgents() {
+  const res = await apiFetch('/api/subagents');
+  if (!res.ok) return;
+  const data = await res.json();
+  const list = document.getElementById('subagentList');
+  if (!data.subagents.length) {
+    list.innerHTML = '<div style="color:var(--muted);font-size:13px">No sub-agents created yet.</div>';
+  } else {
+    list.innerHTML = data.subagents.map(s => `
+      <div class="sa-item">
+        <div>
+          <strong>${s.name}</strong> <span class="pill">${s.id} · ${s.role}</span><br>
+          <span style="font-size:12px;color:var(--muted)">Profile: ${s.profile_id} · "${s.question}"</span>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="primary sm" onclick="runSubAgentById('${s.id}')">Run</button>
+          <button class="sm" onclick="deleteSubAgentById('${s.id}')">Delete</button>
+        </div>
+      </div>
+    `).join('');
+  }
+  document.getElementById('subagentReports').innerHTML = `<pre>${JSON.stringify(data.reports, null, 2)}</pre>`;
+}
+
 async function refreshAudit() {
   const [aRes, mRes] = await Promise.all([apiFetch('/api/audit'), apiFetch('/api/misses')]);
   if (!aRes.ok || !mRes.ok) return;
@@ -597,7 +826,7 @@ async function refreshAudit() {
 }
 
 function showTab(name, btn) {
-  ['proofs','rows','sql','trace'].forEach(t => {
+  ['logic','rows','sql','trace'].forEach(t => {
     document.getElementById('tab-'+t).style.display = (t === name) ? 'block' : 'none';
   });
   document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
@@ -605,7 +834,7 @@ function showTab(name, btn) {
 }
 
 document.getElementById('userApiToken').value = getSavedToken();
-renderAuthInputs();
+renderConnectorFields();
 refreshState();
 refreshAudit();
 </script>

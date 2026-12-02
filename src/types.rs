@@ -142,6 +142,19 @@ pub struct ProofChain {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CausalConclusion {
+    pub id: String,
+    pub entity: String,
+    pub root_layer: u8,
+    pub rule_id: String,
+    pub conclusion: String,
+    pub premises: Vec<String>,
+    pub causal_path: String,
+    pub derived_symptoms: Vec<String>,
+    pub counterfactual: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraceStep {
     pub stage: String,
     pub detail: serde_json::Value,
@@ -167,6 +180,8 @@ pub enum AgentResponse {
         rows: Vec<Row>,
         deviations: Vec<Deviation>,
         proofs: Vec<ProofChain>,
+        root_causes: Vec<CausalConclusion>,
+        suppressed_symptoms_count: usize,
         sql_emitted: Vec<String>,
         render_payload: serde_json::Value,
         routed_nodes: Vec<String>,

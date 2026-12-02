@@ -2,7 +2,11 @@ use crate::types::{Clearance, FieldDef, IndexManifest, Row, TrustLevel};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader as TokioBufReader};
+use tokio::process::Command;
 
 #[derive(Debug, Clone)]
 pub struct QuerySliceReq {
@@ -80,16 +84,46 @@ pub struct HttpApiConfig {
     pub entity_param: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileFormat {
+    Csv,
+    Jsonl,
+    Json,
+    Syslog,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SqlEngine {
+    ClickhouseHttp,
+    Sqlite,
+    Postgres,
+    Mysql,
+}
+
 #[derive(Debug, Clone)]
 pub enum AdapterBackend {
-    /// Zero-copy live HTTP/REST internal debug API watcher (never stores raw data or leaks auth secrets).
+    /// Zero-copy live HTTP/REST internal debug API watcher.
     HttpApi {
         cfg: HttpApiConfig,
         cached_oauth_token: Option<(String, Instant)>,
     },
-    /// In-place JSON stream/feed watcher.
+    /// In-place JSON stream/feed watcher (built-in presets).
     JsonFeed { rows: Vec<Row> },
-    /// Dormant enterprise connector (MySQL, Postgres, ClickHouse, Neo4j, BigQuery, SAP, Kafka, Redis).
+    /// Live local file/stream watcher (CSV, JSONL/NDJSON, JSON, Syslog) — read in-place, never stored.
+    FileStream { path: String, format: FileFormat },
+    /// External subprocess adapter speaking protocol/adapter_protocol.json (Python, Go, Node, Erlang, etc.).
+    StdioSubprocess { command: String, args: Vec<String> },
+    /// Safe SELECT-only SQL / ClickHouse HTTP connector.
+    Sql {
+        engine: SqlEngine,
+        dsn: String,
+        table: String,
+        auth: ApiAuthConfig,
+        tls_insecure: bool,
+    },
+    /// Dormant enterprise connector (requires DSN/adapter binding to activate).
     Dormant { kind: String, dsn_hint: String },
 }
 
@@ -262,6 +296,218 @@ pub fn extract_rows_by_path(json: Value, path: Option<&str>) -> Vec<Row> {
     }
 }
 
+fn parse_scalar(s: &str) -> Value {
+    let t = s.trim().trim_matches('"');
+    if let Ok(i) = t.parse::<i64>() {
+        Value::Number(i.into())
+    } else if let Ok(f) = t.parse::<f64>() {
+        serde_json::Number::from_f64(f).map(Value::Number).unwrap_or_else(|| Value::String(t.into()))
+    } else if t.eq_ignore_ascii_case("true") {
+        Value::Bool(true)
+    } else if t.eq_ignore_ascii_case("false") {
+        Value::Bool(false)
+    } else {
+        Value::String(t.to_string())
+    }
+}
+
+pub fn read_file_stream_rows(path: &str, format: FileFormat, limit: usize) -> Result<Vec<Row>, String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("Cannot open '{}': {}", path, e))?;
+    let reader = BufReader::new(file);
+
+    match format {
+        FileFormat::Json => {
+            let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            let val: Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+            Ok(extract_rows_by_path(val, None).into_iter().take(limit).collect())
+        }
+        FileFormat::Jsonl => {
+            let mut rows = Vec::new();
+            for line in reader.lines().map_while(Result::ok) {
+                let t = line.trim();
+                if t.is_empty() {
+                    continue;
+                }
+                if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(t) {
+                    rows.push(obj.into_iter().collect());
+                    if rows.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            Ok(rows)
+        }
+        FileFormat::Csv => {
+            let mut lines = reader.lines().map_while(Result::ok);
+            let header_line = lines.next().ok_or_else(|| "CSV file is empty".to_string())?;
+            let headers: Vec<String> = header_line.split(',').map(|h| h.trim().trim_matches('"').to_string()).collect();
+            let mut rows = Vec::new();
+            for line in lines {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let cols: Vec<&str> = line.split(',').collect();
+                let mut row = Row::new();
+                for (i, h) in headers.iter().enumerate() {
+                    if let Some(val) = cols.get(i) {
+                        row.insert(h.clone(), parse_scalar(val));
+                    }
+                }
+                rows.push(row);
+                if rows.len() >= limit {
+                    break;
+                }
+            }
+            Ok(rows)
+        }
+        FileFormat::Syslog => {
+            let mut rows = Vec::new();
+            for line in reader.lines().map_while(Result::ok) {
+                let t = line.trim();
+                if t.is_empty() {
+                    continue;
+                }
+                let parts: Vec<&str> = t.splitn(5, ' ').collect();
+                let mut row = Row::new();
+                if parts.len() >= 5 {
+                    row.insert("ts".into(), Value::String(format!("{} {} {}", parts[0], parts[1], parts[2])));
+                    row.insert("host".into(), Value::String(parts[3].to_string()));
+                    row.insert("message".into(), Value::String(parts[4].to_string()));
+                    row.insert("severity".into(), Value::String(if t.to_lowercase().contains("err") || t.to_lowercase().contains("fail") { "ERROR".into() } else { "INFO".into() }));
+                } else {
+                    row.insert("message".into(), Value::String(t.to_string()));
+                    row.insert("severity".into(), Value::String("INFO".into()));
+                }
+                rows.push(row);
+                if rows.len() >= limit {
+                    break;
+                }
+            }
+            Ok(rows)
+        }
+    }
+}
+
+pub async fn run_stdio_rpc(command: &str, args: &[String], method: &str, params: Value) -> Result<Value, String> {
+    let mut child = Command::new(command)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to spawn '{}': {}", command, e))?;
+
+    let mut stdin = child.stdin.take().ok_or_else(|| "No stdin".to_string())?;
+    let stdout = child.stdout.take().ok_or_else(|| "No stdout".to_string())?;
+    let payload = serde_json::json!({ "method": method, "params": params }).to_string();
+
+    stdin.write_all(payload.as_bytes()).await.map_err(|e| e.to_string())?;
+    stdin.write_all(b"\n").await.map_err(|e| e.to_string())?;
+    stdin.flush().await.map_err(|e| e.to_string())?;
+    drop(stdin);
+
+    let mut reader = TokioBufReader::new(stdout).lines();
+    let line = tokio::time::timeout(Duration::from_secs(8), reader.next_line())
+        .await
+        .map_err(|_| "Subprocess adapter timed out".to_string())?
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Subprocess adapter closed stdout without response".to_string())?;
+
+    let _ = child.wait().await;
+    serde_json::from_str::<Value>(&line).map_err(|e| format!("Invalid JSON from subprocess: {}", e))
+}
+
+fn is_safe_ident(ident: &str) -> bool {
+    !ident.is_empty()
+        && ident.len() <= 64
+        && ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+}
+
+async fn execute_sql_select(
+    engine: &SqlEngine,
+    dsn: &str,
+    table: &str,
+    auth: &ApiAuthConfig,
+    tls_insecure: bool,
+    limit: usize,
+) -> Result<Vec<Row>, String> {
+    if !is_safe_ident(table) {
+        return Err(format!("Unsafe table identifier '{}'", table));
+    }
+    let query = format!("SELECT * FROM {} LIMIT {}", table, limit);
+
+    match engine {
+        SqlEngine::ClickhouseHttp => {
+            let client = build_http_client(tls_insecure)?;
+            let cfg = HttpApiConfig {
+                url: format!("{}/?query={} FORMAT JSON", dsn.trim_end_matches('/'), query),
+                method: "GET".into(),
+                headers: HashMap::new(),
+                auth: auth.clone(),
+                tls_insecure_skip_verify: tls_insecure,
+                response_path: Some("data".into()),
+                entity_param: None,
+            };
+            let mut dummy = None;
+            let req = resolve_auth_and_apply(&client, &cfg, &mut dummy, cfg.url.clone(), false, None).await?;
+            let resp = req.send().await.map_err(|e| e.to_string())?;
+            if !resp.status().is_success() {
+                return Err(format!("ClickHouse HTTP {}", resp.status()));
+            }
+            let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+            Ok(extract_rows_by_path(json, Some("data")))
+        }
+        SqlEngine::Sqlite => {
+            let out = Command::new("sqlite3")
+                .args(["-json", dsn, &query])
+                .output()
+                .await
+                .map_err(|e| format!("sqlite3 CLI error: {}", e))?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).to_string());
+            }
+            let val: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+            Ok(extract_rows_by_path(val, None))
+        }
+        SqlEngine::Postgres => {
+            let wrapped = format!("SELECT COALESCE(json_agg(t), '[]'::json) FROM ({}) t", query);
+            let out = Command::new("psql")
+                .args([dsn, "-t", "-A", "-c", &wrapped])
+                .output()
+                .await
+                .map_err(|e| format!("psql CLI error: {}", e))?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).to_string());
+            }
+            let val: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+            Ok(extract_rows_by_path(val, None))
+        }
+        SqlEngine::Mysql => {
+            let out = Command::new("mysql")
+                .args([dsn, "--batch", "-e", &query])
+                .output()
+                .await
+                .map_err(|e| format!("mysql CLI error: {}", e))?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).to_string());
+            }
+            let txt = String::from_utf8_lossy(&out.stdout);
+            let mut lines = txt.lines();
+            let Some(hdr) = lines.next() else { return Ok(vec![]) };
+            let cols: Vec<&str> = hdr.split('\t').collect();
+            Ok(lines
+                .map(|ln| {
+                    let vals: Vec<&str> = ln.split('\t').collect();
+                    cols.iter()
+                        .enumerate()
+                        .filter_map(|(i, c)| vals.get(i).map(|v| ((*c).to_string(), parse_scalar(v))))
+                        .collect()
+                })
+                .collect())
+        }
+    }
+}
+
 pub async fn probe_http_endpoint(cfg: &HttpApiConfig) -> Result<(Vec<String>, usize, u128), String> {
     let t0 = Instant::now();
     let client = build_http_client(cfg.tls_insecure_skip_verify)?;
@@ -295,10 +541,7 @@ impl RegisteredAdapter {
         self.active = true;
 
         let rows = match &mut self.backend {
-            AdapterBackend::HttpApi {
-                cfg,
-                cached_oauth_token,
-            } => {
+            AdapterBackend::HttpApi { cfg, cached_oauth_token } => {
                 let client = build_http_client(cfg.tls_insecure_skip_verify)?;
                 let mut full_url = cfg.url.clone();
                 if let Some(ref ent) = req.entity_filter {
@@ -308,10 +551,7 @@ impl RegisteredAdapter {
                 }
                 let is_post = cfg.method.eq_ignore_ascii_case("POST");
                 let body = if is_post {
-                    Some(serde_json::json!({
-                        "entity": req.entity_filter,
-                        "limit": req.limit
-                    }))
+                    Some(serde_json::json!({ "entity": req.entity_filter, "limit": req.limit }))
                 } else {
                     None
                 };
@@ -341,9 +581,38 @@ impl RegisteredAdapter {
                 .take(req.limit)
                 .cloned()
                 .collect(),
+            AdapterBackend::FileStream { path, format } => {
+                read_file_stream_rows(path, *format, req.limit.saturating_mul(4).max(200))?
+                    .into_iter()
+                    .filter(|r| matches_entity(r, req.entity_filter.as_deref()))
+                    .take(req.limit)
+                    .collect()
+            }
+            AdapterBackend::StdioSubprocess { command, args } => {
+                let resp = run_stdio_rpc(
+                    command,
+                    args,
+                    "query_slice",
+                    serde_json::json!({ "entity_filter": req.entity_filter, "limit": req.limit }),
+                )
+                .await?;
+                extract_rows_by_path(resp, Some("rows"))
+                    .into_iter()
+                    .filter(|r| matches_entity(r, req.entity_filter.as_deref()))
+                    .take(req.limit)
+                    .collect()
+            }
+            AdapterBackend::Sql { engine, dsn, table, auth, tls_insecure } => {
+                execute_sql_select(engine, dsn, table, auth, *tls_insecure, req.limit)
+                    .await?
+                    .into_iter()
+                    .filter(|r| matches_entity(r, req.entity_filter.as_deref()))
+                    .take(req.limit)
+                    .collect()
+            }
             AdapterBackend::Dormant { kind, dsn_hint } => {
                 return Err(format!(
-                    "Connector '{}' ({}) is dormant. Configure DSN ({}) or bind an internal API.",
+                    "Connector '{}' ({}) is dormant. Configure DSN ({}) or bind a File/SQL/API/Subprocess adapter.",
                     self.manifest.adapter_id, kind, dsn_hint
                 ));
             }
@@ -385,18 +654,101 @@ pub fn make_http_adapter(
             concepts,
             fields: fields
                 .into_iter()
-                .map(|name| FieldDef {
-                    name,
-                    data_type: "string".into(),
-                    clearance: Clearance::Internal,
-                })
+                .map(|name| FieldDef { name, data_type: "string".into(), clearance: Clearance::Internal })
                 .collect(),
             supports_pushdown: vec!["filter".into()],
         },
-        backend: AdapterBackend::HttpApi {
-            cfg,
-            cached_oauth_token: None,
+        backend: AdapterBackend::HttpApi { cfg, cached_oauth_token: None },
+        active: false,
+    }
+}
+
+pub fn make_file_adapter(
+    adapter_id: &str,
+    path: String,
+    format: FileFormat,
+    layer: u8,
+    fields: Vec<String>,
+) -> RegisteredAdapter {
+    RegisteredAdapter {
+        manifest: IndexManifest {
+            adapter_id: adapter_id.into(),
+            kind: "file_stream".into(),
+            dialect: format!("{:?}", format).to_lowercase(),
+            layer,
+            parent_adapter: None,
+            trust_level: TrustLevel::Internal,
+            concepts: fields.clone(),
+            fields: fields
+                .into_iter()
+                .map(|name| FieldDef { name, data_type: "string".into(), clearance: Clearance::Internal })
+                .collect(),
+            supports_pushdown: vec![],
         },
+        backend: AdapterBackend::FileStream { path, format },
+        active: false,
+    }
+}
+
+pub fn make_stdio_adapter(
+    adapter_id: &str,
+    command: String,
+    args: Vec<String>,
+    layer: u8,
+    fields: Vec<String>,
+) -> RegisteredAdapter {
+    RegisteredAdapter {
+        manifest: IndexManifest {
+            adapter_id: adapter_id.into(),
+            kind: "stdio_subprocess".into(),
+            dialect: "json_rpc".into(),
+            layer,
+            parent_adapter: None,
+            trust_level: TrustLevel::Internal,
+            concepts: fields.clone(),
+            fields: fields
+                .into_iter()
+                .map(|name| FieldDef { name, data_type: "string".into(), clearance: Clearance::Internal })
+                .collect(),
+            supports_pushdown: vec!["filter".into()],
+        },
+        backend: AdapterBackend::StdioSubprocess { command, args },
+        active: false,
+    }
+}
+
+pub fn make_sql_adapter(
+    adapter_id: &str,
+    engine: SqlEngine,
+    dsn: String,
+    table: String,
+    auth: ApiAuthConfig,
+    tls_insecure: bool,
+    layer: u8,
+    fields: Vec<String>,
+) -> RegisteredAdapter {
+    let dialect = match engine {
+        SqlEngine::ClickhouseHttp => "clickhouse",
+        SqlEngine::Sqlite => "sqlite",
+        SqlEngine::Postgres => "postgres",
+        SqlEngine::Mysql => "mysql",
+    };
+    RegisteredAdapter {
+        manifest: IndexManifest {
+            adapter_id: adapter_id.into(),
+            kind: "sql".into(),
+            dialect: dialect.into(),
+            layer,
+            parent_adapter: None,
+            trust_level: TrustLevel::Verified,
+            concepts: fields.clone(),
+            fields: fields
+                .into_iter()
+                .map(|name| FieldDef { name, data_type: "string".into(), clearance: Clearance::Internal })
+                .collect(),
+            supports_pushdown: vec!["filter".into(), "aggregate".into()],
+        },
+        backend: AdapterBackend::Sql { engine, dsn, table, auth, tls_insecure },
         active: false,
     }
 }
@@ -428,10 +780,7 @@ pub fn dormant_enterprise_adapters() -> HashMap<String, RegisteredAdapter> {
                     fields: vec![],
                     supports_pushdown: vec!["filter".into(), "aggregate".into()],
                 },
-                backend: AdapterBackend::Dormant {
-                    kind: kind.into(),
-                    dsn_hint: dsn.into(),
-                },
+                backend: AdapterBackend::Dormant { kind: kind.into(), dsn_hint: dsn.into() },
                 active: false,
             },
         );

@@ -1,9 +1,15 @@
-use crate::adapters::{dormant_enterprise_adapters, make_http_adapter, HttpApiConfig, QuerySliceReq, RegisteredAdapter};
+use crate::adapters::{
+    dormant_enterprise_adapters, make_file_adapter, make_http_adapter, make_sql_adapter,
+    make_stdio_adapter, run_stdio_rpc, FileFormat, HttpApiConfig, QuerySliceReq, RegisteredAdapter,
+    SqlEngine,
+};
 use crate::archetypes::evaluate_archetype;
 use crate::context_tree::ContextTree;
 use crate::ir::{compile_plan, IrOp};
+use crate::logic_engine::deduce_logical_analysis;
 use crate::nlu::{parse_question, NluOutcome};
 use crate::presets::{builtin_adapters, builtin_gazetteer, builtin_profiles};
+use crate::subagents::{SubAgentManager, SubAgentReport, SubAgentSpec};
 use crate::types::{
     AgentResponse, ArchetypeBinding, ArchetypeKind, Clearance, CompanyBindingProfile, Deviation,
     GazetteerCandidate, ProofChain, ReasoningMode, RenderMode, Row, TraceStep,
@@ -53,6 +59,7 @@ pub struct Supervisor {
     pub profiles: HashMap<String, CompanyBindingProfile>,
     pub gazetteer: Vec<GazetteerCandidate>,
     pub observed_entities: HashSet<String>,
+    pub subagents: SubAgentManager,
     pub active_profile_id: String,
     pub sessions: HashMap<String, SessionState>,
     pub audit_log: Vec<AuditEntry>,
@@ -82,6 +89,7 @@ impl Supervisor {
             profiles,
             gazetteer: builtin_gazetteer(),
             observed_entities: HashSet::new(),
+            subagents: SubAgentManager::new(),
             active_profile_id: "network_osi".into(),
             sessions: HashMap::new(),
             audit_log: Vec::new(),
@@ -96,6 +104,53 @@ impl Supervisor {
         }
         self.active_profile_id = profile_id.to_string();
         Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn register_adapter_and_profile(
+        &mut self,
+        profile_id: &str,
+        company_name: &str,
+        domain: &str,
+        adapter: RegisteredAdapter,
+        layer: u8,
+        archetype: ArchetypeKind,
+        entity_field: &str,
+        metric_or_state_field: &str,
+        tolerances: HashMap<String, f64>,
+        allowed_states: Vec<String>,
+    ) {
+        let adapter_id = adapter.manifest.adapter_id.clone();
+        self.tree.register(adapter.manifest.clone());
+        self.adapters.insert(adapter_id.clone(), adapter);
+
+        let mut role_map = HashMap::new();
+        role_map.insert("entity".into(), entity_field.into());
+        match archetype {
+            ArchetypeKind::BaselineEnvelope => { role_map.insert("metric".into(), metric_or_state_field.into()); }
+            ArchetypeKind::StateLifecycle => { role_map.insert("state".into(), metric_or_state_field.into()); }
+            ArchetypeKind::FlowConservation => { role_map.insert("flow_in".into(), metric_or_state_field.into()); }
+            ArchetypeKind::SpaceTimeContinuity => { role_map.insert("distance_km".into(), metric_or_state_field.into()); }
+        }
+
+        let profile = CompanyBindingProfile {
+            profile_id: profile_id.into(),
+            company_name: company_name.into(),
+            domain: domain.into(),
+            lexicon_aliases: HashMap::new(),
+            archetypes: vec![ArchetypeBinding {
+                archetype,
+                layer,
+                adapter_id,
+                role_map,
+                tolerances,
+                allowed_states,
+            }],
+            drill_down_links: vec![],
+            default_render: RenderMode::Table,
+        };
+        self.profiles.insert(profile_id.into(), profile);
+        self.active_profile_id = profile_id.into();
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -119,36 +174,88 @@ impl Supervisor {
             vec!["api".into(), "custom".into(), entity_field.into(), metric_or_state_field.into()],
             vec![entity_field.into(), metric_or_state_field.into()],
         );
-        self.tree.register(adapter.manifest.clone());
-        self.adapters.insert(adapter_id.to_string(), adapter);
+        self.register_adapter_and_profile(
+            profile_id, company_name, "Custom Internal Debug API", adapter,
+            layer, archetype, entity_field, metric_or_state_field, tolerances, allowed_states,
+        );
+    }
 
-        let mut role_map = HashMap::new();
-        role_map.insert("entity".into(), entity_field.into());
-        match archetype {
-            ArchetypeKind::BaselineEnvelope => { role_map.insert("metric".into(), metric_or_state_field.into()); }
-            ArchetypeKind::StateLifecycle => { role_map.insert("state".into(), metric_or_state_field.into()); }
-            ArchetypeKind::FlowConservation => { role_map.insert("flow_in".into(), metric_or_state_field.into()); }
-            ArchetypeKind::SpaceTimeContinuity => { role_map.insert("distance_km".into(), metric_or_state_field.into()); }
-        }
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_file_binding(
+        &mut self,
+        profile_id: &str,
+        company_name: &str,
+        adapter_id: &str,
+        path: String,
+        format: FileFormat,
+        layer: u8,
+        archetype: ArchetypeKind,
+        entity_field: &str,
+        metric_or_state_field: &str,
+        tolerances: HashMap<String, f64>,
+        allowed_states: Vec<String>,
+    ) {
+        let adapter = make_file_adapter(
+            adapter_id, path, format, layer,
+            vec![entity_field.into(), metric_or_state_field.into()],
+        );
+        self.register_adapter_and_profile(
+            profile_id, company_name, "Local File / Log Stream", adapter,
+            layer, archetype, entity_field, metric_or_state_field, tolerances, allowed_states,
+        );
+    }
 
-        let profile = CompanyBindingProfile {
-            profile_id: profile_id.into(),
-            company_name: company_name.into(),
-            domain: "Custom Internal Debug API".into(),
-            lexicon_aliases: HashMap::new(),
-            archetypes: vec![ArchetypeBinding {
-                archetype,
-                layer,
-                adapter_id: adapter_id.into(),
-                role_map,
-                tolerances,
-                allowed_states,
-            }],
-            drill_down_links: vec![],
-            default_render: RenderMode::Table,
-        };
-        self.profiles.insert(profile_id.into(), profile);
-        self.active_profile_id = profile_id.into();
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_stdio_binding(
+        &mut self,
+        profile_id: &str,
+        company_name: &str,
+        adapter_id: &str,
+        command: String,
+        args: Vec<String>,
+        layer: u8,
+        archetype: ArchetypeKind,
+        entity_field: &str,
+        metric_or_state_field: &str,
+        tolerances: HashMap<String, f64>,
+        allowed_states: Vec<String>,
+    ) {
+        let adapter = make_stdio_adapter(
+            adapter_id, command, args, layer,
+            vec![entity_field.into(), metric_or_state_field.into()],
+        );
+        self.register_adapter_and_profile(
+            profile_id, company_name, "External Subprocess SDK Adapter", adapter,
+            layer, archetype, entity_field, metric_or_state_field, tolerances, allowed_states,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_sql_binding(
+        &mut self,
+        profile_id: &str,
+        company_name: &str,
+        adapter_id: &str,
+        engine: SqlEngine,
+        dsn: String,
+        table: String,
+        auth: crate::adapters::ApiAuthConfig,
+        tls_insecure: bool,
+        layer: u8,
+        archetype: ArchetypeKind,
+        entity_field: &str,
+        metric_or_state_field: &str,
+        tolerances: HashMap<String, f64>,
+        allowed_states: Vec<String>,
+    ) {
+        let adapter = make_sql_adapter(
+            adapter_id, engine, dsn, table, auth, tls_insecure, layer,
+            vec![entity_field.into(), metric_or_state_field.into()],
+        );
+        self.register_adapter_and_profile(
+            profile_id, company_name, "Read-Only SQL Connector", adapter,
+            layer, archetype, entity_field, metric_or_state_field, tolerances, allowed_states,
+        );
     }
 
     fn entity_role_keys(&self) -> HashSet<String> {
@@ -382,6 +489,26 @@ impl Supervisor {
             }
         }
 
+        let logic = if needs.mode == ReasoningMode::Anomaly {
+            deduce_logical_analysis(&deviations, &proofs, &profile)
+        } else {
+            crate::logic_engine::LogicAnalysisResult {
+                root_causes: vec![],
+                suppressed_symptoms_count: 0,
+                rules_fired: vec![],
+            }
+        };
+        if !logic.root_causes.is_empty() {
+            trace.push(TraceStep {
+                stage: "logic_deduction".into(),
+                detail: json!({
+                    "rules_fired": logic.rules_fired,
+                    "root_causes": logic.root_causes.len(),
+                    "suppressed_symptoms": logic.suppressed_symptoms_count,
+                }),
+            });
+        }
+
         let render_payload = build_render_payload(needs.render_mode, &all_rows);
         let summary = match needs.mode {
             ReasoningMode::Audit => format!(
@@ -389,8 +516,8 @@ impl Supervisor {
                 profile.company_name, needs.intent, all_rows.len(), visited_adapters
             ),
             ReasoningMode::Anomaly => format!(
-                "Otto-Cycle analysis for '{}': {} anomaly deviation(s) & {} proof chain(s) across {:?}.",
-                profile.company_name, deviations.len(), proofs.len(), visited_adapters
+                "Logical analysis for '{}': {} root cause(s) deduced ({} downstream symptom(s) linked, {} deviation(s)) across {:?}.",
+                profile.company_name, logic.root_causes.len(), logic.suppressed_symptoms_count, deviations.len(), visited_adapters
             ),
         };
 
@@ -405,12 +532,114 @@ impl Supervisor {
             rows: all_rows,
             deviations,
             proofs,
+            root_causes: logic.root_causes,
+            suppressed_symptoms_count: logic.suppressed_symptoms_count,
             sql_emitted: plan.sql_emitted,
             render_payload,
             routed_nodes: visited_adapters,
             dormant_nodes: dormant,
             trace,
         }
+    }
+
+    pub async fn run_subagent(&mut self, subagent_id: &str, actor_id: &str) -> Result<SubAgentReport, String> {
+        let spec: SubAgentSpec = self
+            .subagents
+            .specs
+            .get(subagent_id)
+            .cloned()
+            .ok_or_else(|| format!("Sub-agent '{}' not found", subagent_id))?;
+
+        let t0 = std::time::Instant::now();
+        if let Some(ref cmd) = spec.subprocess_cmd.as_ref().filter(|s| !s.trim().is_empty()) {
+            let mut parts = cmd.split_whitespace();
+            let bin = parts.next().ok_or_else(|| "Empty subprocess command".to_string())?;
+            let args: Vec<String> = parts.map(String::from).collect();
+            let res = run_stdio_rpc(
+                bin,
+                &args,
+                "query_slice",
+                json!({ "role": spec.role, "question": spec.question, "limit": 50 }),
+            )
+            .await?;
+            let rows_len = res.get("rows").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
+            let report = SubAgentReport {
+                subagent_id: spec.id.clone(),
+                name: spec.name.clone(),
+                role: spec.role.clone(),
+                trace_id: format!("sa-ext-{}", spec.id),
+                status: "ok".into(),
+                summary: format!("External subprocess sub-agent '{}' returned {} rows.", spec.name, rows_len),
+                root_causes_count: 0,
+                deviations_count: 0,
+                exec_ms: t0.elapsed().as_millis(),
+                ran_at: Utc::now().to_rfc3339(),
+            };
+            self.subagents.record_report(report.clone());
+            return Ok(report);
+        }
+
+        let prev_profile = self.active_profile_id.clone();
+        if self.profiles.contains_key(&spec.profile_id) {
+            self.active_profile_id = spec.profile_id.clone();
+        }
+        let resp = self
+            .ask_as(
+                &format!("subagent:{}({})", spec.id, actor_id),
+                &format!("sa-{}", spec.id),
+                &spec.question,
+                spec.mode,
+                spec.clearance,
+            )
+            .await;
+        self.active_profile_id = prev_profile;
+
+        let report = match resp {
+            AgentResponse::Ok {
+                trace_id,
+                summary,
+                root_causes,
+                deviations,
+                ..
+            } => SubAgentReport {
+                subagent_id: spec.id,
+                name: spec.name,
+                role: spec.role,
+                trace_id,
+                status: "ok".into(),
+                summary,
+                root_causes_count: root_causes.len(),
+                deviations_count: deviations.len(),
+                exec_ms: t0.elapsed().as_millis(),
+                ran_at: Utc::now().to_rfc3339(),
+            },
+            AgentResponse::Clarify { trace_id, prompt, .. } => SubAgentReport {
+                subagent_id: spec.id,
+                name: spec.name,
+                role: spec.role,
+                trace_id,
+                status: "clarify".into(),
+                summary: prompt,
+                root_causes_count: 0,
+                deviations_count: 0,
+                exec_ms: t0.elapsed().as_millis(),
+                ran_at: Utc::now().to_rfc3339(),
+            },
+            AgentResponse::Reject { trace_id, reason, .. } => SubAgentReport {
+                subagent_id: spec.id,
+                name: spec.name,
+                role: spec.role,
+                trace_id,
+                status: "reject".into(),
+                summary: reason,
+                root_causes_count: 0,
+                deviations_count: 0,
+                exec_ms: t0.elapsed().as_millis(),
+                ran_at: Utc::now().to_rfc3339(),
+            },
+        };
+        self.subagents.record_report(report.clone());
+        Ok(report)
     }
 
     pub async fn clarify(

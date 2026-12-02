@@ -1,12 +1,15 @@
-use crate::adapters::{probe_http_endpoint, AdapterBackend, ApiAuthConfig, HttpApiConfig};
+use crate::adapters::{
+    probe_http_endpoint, read_file_stream_rows, AdapterBackend, ApiAuthConfig, FileFormat,
+    HttpApiConfig, SqlEngine,
+};
 use crate::auth::AuthRegistry;
 use crate::supervisor::Supervisor;
 use crate::types::{ArchetypeKind, Clearance, ReasoningMode};
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
     Json, Router,
 };
 use serde::Deserialize;
@@ -50,6 +53,12 @@ pub struct ProbeReq {
 }
 
 #[derive(Deserialize)]
+pub struct ProbeFileReq {
+    pub path: String,
+    pub format: FileFormat,
+}
+
+#[derive(Deserialize)]
 pub struct CustomBindingReq {
     pub profile_id: String,
     pub company_name: String,
@@ -67,6 +76,67 @@ pub struct CustomBindingReq {
     pub metric_or_state_field: String,
     pub tolerances: Option<HashMap<String, f64>>,
     pub allowed_states: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+pub struct FileBindingReq {
+    pub profile_id: String,
+    pub company_name: String,
+    pub adapter_id: String,
+    pub path: String,
+    pub format: FileFormat,
+    pub layer: u8,
+    pub archetype: ArchetypeKind,
+    pub entity_field: String,
+    pub metric_or_state_field: String,
+    pub tolerances: Option<HashMap<String, f64>>,
+    pub allowed_states: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+pub struct StdioBindingReq {
+    pub profile_id: String,
+    pub company_name: String,
+    pub adapter_id: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    pub layer: u8,
+    pub archetype: ArchetypeKind,
+    pub entity_field: String,
+    pub metric_or_state_field: String,
+    pub tolerances: Option<HashMap<String, f64>>,
+    pub allowed_states: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+pub struct SqlBindingReq {
+    pub profile_id: String,
+    pub company_name: String,
+    pub adapter_id: String,
+    pub engine: SqlEngine,
+    pub dsn: String,
+    pub table: String,
+    pub auth: Option<ApiAuthConfig>,
+    pub tls_insecure_skip_verify: Option<bool>,
+    pub layer: u8,
+    pub archetype: ArchetypeKind,
+    pub entity_field: String,
+    pub metric_or_state_field: String,
+    pub tolerances: Option<HashMap<String, f64>>,
+    pub allowed_states: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+pub struct CreateSubAgentReq {
+    pub name: String,
+    pub role: String,
+    pub profile_id: String,
+    pub question: String,
+    pub mode: Option<ReasoningMode>,
+    pub max_steps: Option<u8>,
+    pub auto_spawn_on_anomaly: Option<bool>,
+    pub subprocess_cmd: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -98,7 +168,14 @@ pub fn build_router_with_auth(supervisor: SharedSupervisor, auth: AuthRegistry) 
         .route("/api/clarify", post(clarify))
         .route("/api/profile", post(select_profile))
         .route("/api/probe", post(probe_api))
+        .route("/api/probe/file", post(probe_file))
         .route("/api/bindings", post(add_custom_binding))
+        .route("/api/connectors/file", post(add_file_binding))
+        .route("/api/connectors/stdio", post(add_stdio_binding))
+        .route("/api/connectors/sql", post(add_sql_binding))
+        .route("/api/subagents", get(list_subagents).post(create_subagent))
+        .route("/api/subagents/:id/run", post(run_subagent))
+        .route("/api/subagents/:id", delete(delete_subagent))
         .route("/api/audit", get(get_audit))
         .route("/api/misses", get(get_misses))
         .route("/api/auth/configure", post(configure_auth))
@@ -112,6 +189,10 @@ fn unauthorized_response(msg: &str) -> Response {
         Json(json!({ "error": msg, "status": "unauthorized" })),
     )
         .into_response()
+}
+
+fn forbidden_response(msg: &str) -> Response {
+    (StatusCode::FORBIDDEN, Json(json!({ "error": msg }))).into_response()
 }
 
 async fn serve_ui() -> Html<&'static str> {
@@ -131,22 +212,12 @@ async fn configure_auth(
     if auth.enabled {
         match auth.authenticate(&headers) {
             Ok(p) if p.clearance == Clearance::Restricted => {}
-            Ok(_) => {
-                return (
-                    StatusCode::FORBIDDEN,
-                    Json(json!({ "error": "Restricted clearance required to add API tokens" })),
-                )
-                    .into_response()
-            }
+            Ok(_) => return forbidden_response("Restricted clearance required to add API tokens"),
             Err((_, msg)) => return unauthorized_response(msg),
         }
     }
     if req.token.trim().is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": "Token must not be empty" })),
-        )
-            .into_response();
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Token must not be empty" }))).into_response();
     }
     let user_id = req.user_id.unwrap_or_else(|| "admin".into());
     let clearance = req.clearance.unwrap_or(Clearance::Restricted);
@@ -164,13 +235,15 @@ async fn get_state(State(st): State<AppState>, headers: HeaderMap) -> Response {
     };
 
     let s = st.supervisor.lock().await;
-    let profiles: Vec<_> = s.profiles.values().cloned().collect();
-    let adapters: Vec<_> = s
+    let mut profiles: Vec<_> = s.profiles.values().cloned().collect();
+    profiles.sort_by(|a, b| a.profile_id.cmp(&b.profile_id));
+    let mut adapters: Vec<_> = s
         .adapters
         .values()
         .map(|a| {
             let auth_mode = match &a.backend {
                 AdapterBackend::HttpApi { cfg, .. } => cfg.auth.kind_label(),
+                AdapterBackend::Sql { auth, .. } => auth.kind_label(),
                 _ => "none",
             };
             json!({
@@ -185,12 +258,14 @@ async fn get_state(State(st): State<AppState>, headers: HeaderMap) -> Response {
             })
         })
         .collect();
+    adapters.sort_by(|a, b| a["adapter_id"].as_str().cmp(&b["adapter_id"].as_str()));
     Json(json!({
         "auth_enabled": auth_enabled,
         "current_user": principal,
         "active_profile_id": s.active_profile_id,
         "profiles": profiles,
         "adapters": adapters,
+        "subagent_count": s.subagents.specs.len(),
         "audit_count": s.audit_log.len(),
         "miss_count": s.miss_queue.len(),
     }))
@@ -289,6 +364,30 @@ async fn probe_api(
     }
 }
 
+async fn probe_file(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ProbeFileReq>,
+) -> Response {
+    {
+        let auth = st.auth.lock().await;
+        if let Err((_, msg)) = auth.authenticate(&headers) {
+            return unauthorized_response(msg);
+        }
+    }
+    match read_file_stream_rows(&req.path, req.format, 200) {
+        Ok(rows) => {
+            let mut fields: Vec<String> = rows
+                .first()
+                .map(|r| r.keys().cloned().collect())
+                .unwrap_or_default();
+            fields.sort();
+            Json(json!({ "ok": true, "fields": fields, "row_count": rows.len() })).into_response()
+        }
+        Err(e) => Json(json!({ "ok": false, "error": e })).into_response(),
+    }
+}
+
 async fn add_custom_binding(
     State(st): State<AppState>,
     headers: HeaderMap,
@@ -302,11 +401,7 @@ async fn add_custom_binding(
         }
     };
     if principal.clearance < Clearance::Internal {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "Internal or Restricted clearance required to bind external APIs" })),
-        )
-            .into_response();
+        return forbidden_response("Internal or Restricted clearance required to bind connectors");
     }
 
     let mut s = st.supervisor.lock().await;
@@ -332,6 +427,192 @@ async fn add_custom_binding(
         req.allowed_states.unwrap_or_default(),
     );
     Json(json!({ "ok": true, "active_profile_id": s.active_profile_id })).into_response()
+}
+
+async fn add_file_binding(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<FileBindingReq>,
+) -> Response {
+    let principal = {
+        let auth = st.auth.lock().await;
+        match auth.authenticate(&headers) {
+            Ok(p) => p,
+            Err((_, msg)) => return unauthorized_response(msg),
+        }
+    };
+    if principal.clearance < Clearance::Internal {
+        return forbidden_response("Internal or Restricted clearance required to bind connectors");
+    }
+
+    let mut s = st.supervisor.lock().await;
+    s.register_file_binding(
+        &req.profile_id,
+        &req.company_name,
+        &req.adapter_id,
+        req.path,
+        req.format,
+        req.layer,
+        req.archetype,
+        &req.entity_field,
+        &req.metric_or_state_field,
+        req.tolerances.unwrap_or_default(),
+        req.allowed_states.unwrap_or_default(),
+    );
+    Json(json!({ "ok": true, "active_profile_id": s.active_profile_id })).into_response()
+}
+
+async fn add_stdio_binding(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<StdioBindingReq>,
+) -> Response {
+    let principal = {
+        let auth = st.auth.lock().await;
+        match auth.authenticate(&headers) {
+            Ok(p) => p,
+            Err((_, msg)) => return unauthorized_response(msg),
+        }
+    };
+    if principal.clearance < Clearance::Restricted {
+        return forbidden_response("Restricted clearance required to register subprocess adapters");
+    }
+
+    let mut s = st.supervisor.lock().await;
+    s.register_stdio_binding(
+        &req.profile_id,
+        &req.company_name,
+        &req.adapter_id,
+        req.command,
+        req.args,
+        req.layer,
+        req.archetype,
+        &req.entity_field,
+        &req.metric_or_state_field,
+        req.tolerances.unwrap_or_default(),
+        req.allowed_states.unwrap_or_default(),
+    );
+    Json(json!({ "ok": true, "active_profile_id": s.active_profile_id })).into_response()
+}
+
+async fn add_sql_binding(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<SqlBindingReq>,
+) -> Response {
+    let principal = {
+        let auth = st.auth.lock().await;
+        match auth.authenticate(&headers) {
+            Ok(p) => p,
+            Err((_, msg)) => return unauthorized_response(msg),
+        }
+    };
+    if principal.clearance < Clearance::Internal {
+        return forbidden_response("Internal or Restricted clearance required to bind SQL connectors");
+    }
+
+    let mut s = st.supervisor.lock().await;
+    s.register_sql_binding(
+        &req.profile_id,
+        &req.company_name,
+        &req.adapter_id,
+        req.engine,
+        req.dsn,
+        req.table,
+        req.auth.unwrap_or_default(),
+        req.tls_insecure_skip_verify.unwrap_or(false),
+        req.layer,
+        req.archetype,
+        &req.entity_field,
+        &req.metric_or_state_field,
+        req.tolerances.unwrap_or_default(),
+        req.allowed_states.unwrap_or_default(),
+    );
+    Json(json!({ "ok": true, "active_profile_id": s.active_profile_id })).into_response()
+}
+
+async fn list_subagents(State(st): State<AppState>, headers: HeaderMap) -> Response {
+    {
+        let auth = st.auth.lock().await;
+        if let Err((_, msg)) = auth.authenticate(&headers) {
+            return unauthorized_response(msg);
+        }
+    }
+    let s = st.supervisor.lock().await;
+    let specs: Vec<_> = s.subagents.specs.values().cloned().collect();
+    Json(json!({ "subagents": specs, "reports": s.subagents.reports })).into_response()
+}
+
+async fn create_subagent(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateSubAgentReq>,
+) -> Response {
+    let principal = {
+        let auth = st.auth.lock().await;
+        match auth.authenticate(&headers) {
+            Ok(p) => p,
+            Err((_, msg)) => return unauthorized_response(msg),
+        }
+    };
+    if principal.clearance < Clearance::Internal {
+        return forbidden_response("Internal or Restricted clearance required to create sub-agents");
+    }
+    if req.subprocess_cmd.as_ref().is_some_and(|c| !c.trim().is_empty())
+        && principal.clearance < Clearance::Restricted
+    {
+        return forbidden_response("Restricted clearance required for subprocess sub-agents");
+    }
+
+    let mut s = st.supervisor.lock().await;
+    let spec = s.subagents.create(
+        req.name,
+        req.role,
+        req.profile_id,
+        req.question,
+        req.mode.unwrap_or(ReasoningMode::Anomaly),
+        req.max_steps.unwrap_or(4),
+        principal.clearance,
+        req.auto_spawn_on_anomaly.unwrap_or(false),
+        req.subprocess_cmd,
+    );
+    Json(json!({ "ok": true, "subagent": spec })).into_response()
+}
+
+async fn run_subagent(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let principal = {
+        let auth = st.auth.lock().await;
+        match auth.authenticate(&headers) {
+            Ok(p) => p,
+            Err((_, msg)) => return unauthorized_response(msg),
+        }
+    };
+
+    let mut s = st.supervisor.lock().await;
+    match s.run_subagent(&id, &principal.user_id).await {
+        Ok(report) => Json(json!({ "ok": true, "report": report })).into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, Json(json!({ "ok": false, "error": e }))).into_response(),
+    }
+}
+
+async fn delete_subagent(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    {
+        let auth = st.auth.lock().await;
+        if let Err((_, msg)) = auth.authenticate(&headers) {
+            return unauthorized_response(msg);
+        }
+    }
+    let mut s = st.supervisor.lock().await;
+    let removed = s.subagents.remove(&id);
+    Json(json!({ "ok": removed })).into_response()
 }
 
 async fn get_audit(State(st): State<AppState>, headers: HeaderMap) -> Response {

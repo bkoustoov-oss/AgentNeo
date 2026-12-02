@@ -9,7 +9,10 @@
 
 ## Key Capabilities
 
-- **Zero-Copy Federation ("Grab None, Watch Everyone"):** Leaves raw data inside your systems (internal REST/OpenAPI debug endpoints, Postgres, MySQL, ClickHouse, Neo4j, BigQuery, Kafka, Redis, SAP) and activates connectors lazily only when routed.
+- **Zero-Copy Connectors ("Grab None, Watch Everyone"):** Live **HTTP/REST APIs** (Bearer, API Key, Basic, OAuth2 Client Credentials, self-signed TLS), **Local File/Log Streams** (CSV, JSONL/NDJSON, JSON, Syslog), **Read-Only SQL** (ClickHouse HTTP, Postgres, MySQL, SQLite), and **External Subprocess SDKs** (Python/Go/Node via `protocol/adapter_protocol.json`).
+- **Forward-Chaining Deductive Logic Engine (`src/logic_engine.rs`):** Evaluates invariants + baselines and runs Horn-clause causal inference across layers to pinpoint **Root Causes**, suppress derived downstream symptoms, and emit counterfactual justifications.
+- **Dynamic Sub-Agents (`src/subagents.rs`):** Create, run, and audit scoped deterministic investigation sub-agents (in-process or external subprocess workers) directly from the UI or REST API (`/api/subagents`).
+- **Fresh-Machine Cross-Platform Installers + Release CI:** Self-bootstrapping `install.ps1` / `install.sh` (auto-installs missing `git`, `curl`, C/C++ build tools, and `rustup` if prebuilt binary isn't used) + `.github/workflows/release.yml` for Windows, Linux, and macOS binaries.
 - **Deterministic NLU & Bounded Loop:** Plain-English questions compile into a **Dual-Plane Composable IR** (Data Plane + Principle Plane). Ambiguous queries return typed **Clarify** options; unsupported queries return **Reject** with nearest capabilities—never silent guesses.
 - **Otto-Cycle Principle Archetypes:** Universal invariants + deterministic historical baselines (median + k·MAD) that adapt to any company via lightweight **Binding Profiles**:
   - `StateLifecycle` (valid transitions & step timeouts)
