@@ -68,31 +68,60 @@ fn is_protected_literal(tok: &str) -> bool {
     tok.chars().any(|c| c.is_ascii_digit()) || tok.contains('.') || tok.contains(':')
 }
 
-/// Deterministic domain lemmatizer: irregular forms table + suffix rules (-s, -es, -ed, -ing).
+fn drop_doubled_consonant(stem: &str) -> String {
+    let bytes = stem.as_bytes();
+    if bytes.len() >= 3 {
+        let last = bytes[bytes.len() - 1];
+        let prev = bytes[bytes.len() - 2];
+        if last == prev && matches!(last, b'b' | b'd' | b'g' | b'm' | b'n' | b'p' | b'r' | b't') {
+            return stem[..stem.len() - 1].to_string();
+        }
+    }
+    stem.to_string()
+}
+
+/// Deterministic domain lemmatizer: irregular table + English morphological suffix rules.
 pub fn lemmatize(tok: &str) -> String {
     match tok {
         "called" | "calling" | "dialled" | "spoke" => return "call".into(),
-        "anomalies" => return "anomaly".into(),
-        "orders" | "ordered" | "ordering" => return "order".into(),
-        "packets" => return "packet".into(),
-        "towers" => return "tower".into(),
-        "deliveries" | "delivered" => return "delivery".into(),
         "traces" | "traced" | "tracing" => return "trace".into(),
-        "drops" | "dropped" | "dropping" => return "drop".into(),
+        "routes" | "routed" | "routing" => return "route".into(),
+        "probes" | "probed" | "probing" => return "probe".into(),
+        "parses" | "parsed" | "parsing" => return "parse".into(),
+        "spikes" | "spiked" | "spiking" => return "spike".into(),
         "failed" | "failing" | "failures" => return "fail".into(),
-        "breaches" | "breached" => return "breach".into(),
+        "statuses" => return "status".into(),
         _ => {}
     }
     if tok.len() > 5 && tok.ends_with("ing") {
-        return tok[..tok.len() - 3].to_string();
+        let stem = &tok[..tok.len() - 3];
+        return drop_doubled_consonant(stem);
+    }
+    if tok.len() > 4 && tok.ends_with("ied") {
+        return format!("{}y", &tok[..tok.len() - 3]);
     }
     if tok.len() > 4 && tok.ends_with("ed") {
+        let stem = &tok[..tok.len() - 2];
+        return drop_doubled_consonant(stem);
+    }
+    if tok.len() > 4 && tok.ends_with("ies") {
+        return format!("{}y", &tok[..tok.len() - 3]);
+    }
+    if tok.len() > 4
+        && (tok.ends_with("sses")
+            || tok.ends_with("shes")
+            || tok.ends_with("ches")
+            || tok.ends_with("xes")
+            || tok.ends_with("zes"))
+    {
         return tok[..tok.len() - 2].to_string();
     }
-    if tok.len() > 4 && tok.ends_with("es") {
-        return tok[..tok.len() - 2].to_string();
-    }
-    if tok.len() > 3 && tok.ends_with('s') && !tok.ends_with("ss") {
+    if tok.len() > 3
+        && tok.ends_with('s')
+        && !tok.ends_with("ss")
+        && !tok.ends_with("us")
+        && !tok.ends_with("is")
+    {
         return tok[..tok.len() - 1].to_string();
     }
     tok.to_string()
@@ -155,12 +184,20 @@ pub fn parse_time(question: &str) -> Option<TimeWindow> {
         });
     }
 
-    let last_re = Regex::new(r"last\s+(\d+)\s+(minute|minutes|min|hour|hours|hr|hrs|day|days)").unwrap();
-    if let Some(c) = last_re.captures(&q) {
+    let last_n_re = Regex::new(
+        r"(?:last|past)\s+(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|month|months)\b",
+    )
+    .unwrap();
+    if let Some(c) = last_n_re.captures(&q) {
         if let Ok(n) = c[1].parse::<i64>() {
-            let dur = if c[2].starts_with("day") {
+            let unit = &c[2];
+            let dur = if unit.starts_with('w') {
+                Duration::weeks(n)
+            } else if unit.starts_with("month") {
+                Duration::days(n * 30)
+            } else if unit.starts_with('d') {
                 Duration::days(n)
-            } else if c[2].starts_with("hour") || c[2].starts_with("hr") {
+            } else if unit.starts_with('h') {
                 Duration::hours(n)
             } else {
                 Duration::minutes(n)
@@ -168,7 +205,67 @@ pub fn parse_time(question: &str) -> Option<TimeWindow> {
             return Some(TimeWindow {
                 from: (now - dur).to_rfc3339(),
                 to: now.to_rfc3339(),
-                label: format!("last {} {}", n, &c[2]),
+                label: format!("last {} {}", n, unit),
+            });
+        }
+    }
+
+    let past_unit_re = Regex::new(r"\b(last|past|this)\s+(hour|day|week|month|quarter)\b").unwrap();
+    if let Some(c) = past_unit_re.captures(&q) {
+        let qual = &c[1];
+        let unit = &c[2];
+        if unit == "quarter" {
+            let m = now.month();
+            let q_idx = (m - 1) / 3;
+            let start_m = if qual == "last" || qual == "past" {
+                if q_idx == 0 { 10 } else { (q_idx - 1) * 3 + 1 }
+            } else {
+                q_idx * 3 + 1
+            };
+            let year = if (qual == "last" || qual == "past") && q_idx == 0 {
+                now.year() - 1
+            } else {
+                now.year()
+            };
+            return Some(TimeWindow {
+                from: format!("{:04}-{:02}-01", year, start_m),
+                to: now.to_rfc3339(),
+                label: format!("{} quarter", qual),
+            });
+        }
+        let dur = match unit {
+            "hour" => Duration::hours(1),
+            "day" => Duration::days(1),
+            "week" => Duration::weeks(1),
+            _ => Duration::days(30),
+        };
+        return Some(TimeWindow {
+            from: (now - dur).to_rfc3339(),
+            to: now.to_rfc3339(),
+            label: format!("{} {}", qual, unit),
+        });
+    }
+
+    let month_year_re = Regex::new(
+        r"\bin\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})\b",
+    )
+    .unwrap();
+    if let Some(c) = month_year_re.captures(&q) {
+        let month_num = match &c[1] {
+            "january" => 1, "february" => 2, "march" => 3, "april" => 4,
+            "may" => 5, "june" => 6, "july" => 7, "august" => 8,
+            "september" => 9, "october" => 10, "november" => 11, _ => 12,
+        };
+        if let Ok(year) = c[2].parse::<i32>() {
+            let last_day = match month_num {
+                2 => if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 },
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            };
+            return Some(TimeWindow {
+                from: format!("{:04}-{:02}-01T00:00:00Z", year, month_num),
+                to: format!("{:04}-{:02}-{:02}T23:59:59Z", year, month_num, last_day),
+                label: format!("in {} {}", &c[1], year),
             });
         }
     }
@@ -196,23 +293,6 @@ pub fn parse_time(question: &str) -> Option<TimeWindow> {
             from: format!("{}T00:00:00Z", t),
             to: now.to_rfc3339(),
             label: "today".into(),
-        });
-    }
-
-    if q.contains("this quarter") || q.contains("last quarter") {
-        let m = now.month();
-        let q_idx = (m - 1) / 3;
-        let label = if q.contains("last quarter") { "last quarter" } else { "this quarter" };
-        let start_m = if q.contains("last quarter") {
-            if q_idx == 0 { 10 } else { (q_idx - 1) * 3 + 1 }
-        } else {
-            q_idx * 3 + 1
-        };
-        let year = if q.contains("last quarter") && q_idx == 0 { now.year() - 1 } else { now.year() };
-        return Some(TimeWindow {
-            from: format!("{:04}-{:02}-01", year, start_m),
-            to: now.to_rfc3339(),
-            label: label.into(),
         });
     }
 

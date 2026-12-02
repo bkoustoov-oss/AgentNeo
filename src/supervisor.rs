@@ -52,6 +52,7 @@ pub struct Supervisor {
     pub adapters: HashMap<String, RegisteredAdapter>,
     pub profiles: HashMap<String, CompanyBindingProfile>,
     pub gazetteer: Vec<GazetteerCandidate>,
+    pub observed_entities: HashSet<String>,
     pub active_profile_id: String,
     pub sessions: HashMap<String, SessionState>,
     pub audit_log: Vec<AuditEntry>,
@@ -80,6 +81,7 @@ impl Supervisor {
             adapters,
             profiles,
             gazetteer: builtin_gazetteer(),
+            observed_entities: HashSet::new(),
             active_profile_id: "network_osi".into(),
             sessions: HashMap::new(),
             audit_log: Vec::new(),
@@ -149,12 +151,42 @@ impl Supervisor {
         self.active_profile_id = profile_id.into();
     }
 
+    fn entity_role_keys(&self) -> HashSet<String> {
+        let mut keys: HashSet<String> = ["src_ip", "order_id", "courier_id", "msisdn", "acct_id", "entity"]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        for p in self.profiles.values() {
+            for ab in &p.archetypes {
+                if let Some(col) = ab.role_map.get("entity") {
+                    keys.insert(col.clone());
+                }
+            }
+        }
+        keys
+    }
+
+    fn record_observed_entities(&mut self, rows: &[Row]) {
+        let keys = self.entity_role_keys();
+        for r in rows {
+            for k in &keys {
+                if let Some(serde_json::Value::String(s)) = r.get(k) {
+                    self.observed_entities.insert(s.clone());
+                }
+            }
+        }
+    }
+
     fn known_entities(&self) -> Vec<String> {
-        let mut ents = HashSet::new();
+        let mut ents = self.observed_entities.clone();
+        let keys = self.entity_role_keys();
+        for g in &self.gazetteer {
+            ents.insert(g.value.clone());
+        }
         for adapter in self.adapters.values() {
             if let crate::adapters::AdapterBackend::JsonFeed { rows } = &adapter.backend {
                 for r in rows {
-                    for k in ["src_ip", "order_id", "courier_id", "msisdn", "acct_id"] {
+                    for k in &keys {
                         if let Some(serde_json::Value::String(s)) = r.get(k) {
                             ents.insert(s.clone());
                         }
@@ -265,10 +297,16 @@ impl Supervisor {
         for op in &plan.ops {
             match op {
                 IrOp::Fetch { adapter_id, entity_filter, limit, .. } => {
-                    if let Some(adapter) = self.adapters.get_mut(adapter_id) {
-                        match adapter.query_slice(&QuerySliceReq { entity_filter: entity_filter.clone(), limit: *limit }).await {
+                    let fetch_res = if let Some(adapter) = self.adapters.get_mut(adapter_id) {
+                        Some(adapter.query_slice(&QuerySliceReq { entity_filter: entity_filter.clone(), limit: *limit }).await)
+                    } else {
+                        None
+                    };
+                    if let Some(res) = fetch_res {
+                        match res {
                             Ok(resp) => {
                                 visited_adapters.push(adapter_id.clone());
+                                self.record_observed_entities(&resp.rows);
                                 trace.push(TraceStep {
                                     stage: "adapter_fetch".into(),
                                     detail: json!({ "adapter": adapter_id, "rows": resp.rows.len(), "exec_ms": resp.exec_ms }),
@@ -306,31 +344,37 @@ impl Supervisor {
                         .map(|d| d.entity.clone())
                         .collect();
                     if !flagged_entities.is_empty() && !visited_adapters.contains(to_adapter) {
+                        let mut drilled_any = false;
                         for ent in &flagged_entities {
-                            if let Some(adapter) = self.adapters.get_mut(to_adapter) {
-                                if let Ok(resp) = adapter.query_slice(&QuerySliceReq { entity_filter: Some(ent.clone()), limit: 25 }).await {
-                                    if !visited_adapters.contains(to_adapter) {
-                                        visited_adapters.push(to_adapter.clone());
-                                    }
-                                    trace.push(TraceStep {
-                                        stage: "bounded_drill_down".into(),
-                                        detail: json!({
-                                            "from_layer": from_layer,
-                                            "to_layer": to_layer,
-                                            "to_adapter": to_adapter,
-                                            "join_key": join_key,
-                                            "entity": ent,
-                                            "rows": resp.rows.len()
-                                        }),
-                                    });
-                                    if let Some(ab) = profile.archetypes.iter().find(|a| &a.adapter_id == to_adapter) {
-                                        let (d, p) = evaluate_archetype(ab, &resp.rows);
-                                        deviations.extend(d);
-                                        proofs.extend(p);
-                                    }
-                                    all_rows.extend(resp.rows);
+                            let drill_res = if let Some(adapter) = self.adapters.get_mut(to_adapter) {
+                                adapter.query_slice(&QuerySliceReq { entity_filter: Some(ent.clone()), limit: 25 }).await.ok()
+                            } else {
+                                None
+                            };
+                            if let Some(resp) = drill_res {
+                                drilled_any = true;
+                                self.record_observed_entities(&resp.rows);
+                                trace.push(TraceStep {
+                                    stage: "bounded_drill_down".into(),
+                                    detail: json!({
+                                        "from_layer": from_layer,
+                                        "to_layer": to_layer,
+                                        "to_adapter": to_adapter,
+                                        "join_key": join_key,
+                                        "entity": ent,
+                                        "rows": resp.rows.len()
+                                    }),
+                                });
+                                if let Some(ab) = profile.archetypes.iter().find(|a| &a.adapter_id == to_adapter) {
+                                    let (d, p) = evaluate_archetype(ab, &resp.rows);
+                                    deviations.extend(d);
+                                    proofs.extend(p);
                                 }
+                                all_rows.extend(resp.rows);
                             }
+                        }
+                        if drilled_any {
+                            visited_adapters.push(to_adapter.clone());
                         }
                     }
                 }

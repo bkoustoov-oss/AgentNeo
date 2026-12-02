@@ -210,7 +210,7 @@ async fn resolve_auth_and_apply(
     Ok(req)
 }
 
-fn extract_rows_by_path(json: Value, path: Option<&str>) -> Vec<Row> {
+pub fn extract_rows_by_path(json: Value, path: Option<&str>) -> Vec<Row> {
     let target = if let Some(p) = path.filter(|s| !s.trim().is_empty()) {
         let mut cur = &json;
         for seg in p.split('.') {
@@ -223,11 +223,25 @@ fn extract_rows_by_path(json: Value, path: Option<&str>) -> Vec<Row> {
     } else {
         match json {
             Value::Array(a) => Value::Array(a),
-            Value::Object(mut o) => o
-                .remove("rows")
-                .or_else(|| o.remove("data"))
-                .or_else(|| o.remove("items"))
-                .unwrap_or(Value::Object(o)),
+            Value::Object(mut o) => {
+                let common_keys = ["rows", "data", "items", "results", "records", "events", "logs", "entries"];
+                let mut found = None;
+                for k in common_keys {
+                    if let Some(v) = o.remove(k) {
+                        found = Some(v);
+                        break;
+                    }
+                }
+                if let Some(v) = found {
+                    v
+                } else if let Some(arr_key) = o.iter().find(|(_, v)| v.is_array()).map(|(k, _)| k.clone()) {
+                    o.remove(&arr_key).unwrap()
+                } else if o.contains_key("error") && o.len() <= 3 {
+                    return vec![];
+                } else {
+                    Value::Object(o)
+                }
+            }
             other => other,
         }
     };
@@ -237,7 +251,13 @@ fn extract_rows_by_path(json: Value, path: Option<&str>) -> Vec<Row> {
             .into_iter()
             .filter_map(|v| v.as_object().map(|m| m.clone().into_iter().collect::<Row>()))
             .collect(),
-        Value::Object(obj) => vec![obj.into_iter().collect()],
+        Value::Object(obj) => {
+            if obj.is_empty() {
+                vec![]
+            } else {
+                vec![obj.into_iter().collect()]
+            }
+        }
         _ => vec![],
     }
 }

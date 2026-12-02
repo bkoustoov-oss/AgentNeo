@@ -74,9 +74,15 @@ impl AuthRegistry {
             .get("authorization")
             .and_then(|v| v.to_str().ok())
             .and_then(|s| {
-                s.strip_prefix("Bearer ")
-                    .or_else(|| s.strip_prefix("bearer "))
-                    .map(|t| t.trim().to_string())
+                let trimmed = s.trim();
+                if trimmed.len() > 7
+                    && trimmed[..6].eq_ignore_ascii_case("bearer")
+                    && trimmed.as_bytes()[6].is_ascii_whitespace()
+                {
+                    Some(trimmed[7..].trim().to_string())
+                } else {
+                    None
+                }
             })
             .or_else(|| {
                 headers

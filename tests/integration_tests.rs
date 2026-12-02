@@ -1,6 +1,7 @@
+use agentneo::adapters::extract_rows_by_path;
 use agentneo::auth::AuthRegistry;
 use agentneo::gui::{build_router, build_router_with_auth, SharedSupervisor};
-use agentneo::nlu::parse_time;
+use agentneo::nlu::{lemmatize, parse_time};
 use agentneo::supervisor::Supervisor;
 use agentneo::types::{AgentResponse, Clearance, ReasoningMode, RenderMode};
 use axum::{http::HeaderMap, http::StatusCode, routing::{get, post}, Json, Router};
@@ -331,4 +332,87 @@ async fn test_outbound_company_api_auth_and_inbound_user_rbac() {
         .header("X-AgentNeo-Key", "tok_admin")
         .send().await.unwrap().json::<serde_json::Value>().await.unwrap();
     assert_eq!(audit["entries"][0]["actor_id"], "alice");
+}
+
+#[tokio::test]
+async fn test_bug_report_regressions_all_six() {
+    // Bug 1: Lemmatizer accuracy
+    assert_eq!(lemmatize("classes"), "class");
+    assert_eq!(lemmatize("running"), "run");
+    assert_eq!(lemmatize("dropped"), "drop");
+    assert_eq!(lemmatize("queries"), "query");
+    assert_eq!(lemmatize("boxes"), "box");
+
+    // Bug 4: Natural time phrasing
+    assert!(parse_time("past week").is_some());
+    assert!(parse_time("last 3 days").is_some());
+    assert!(parse_time("last 30m").is_some());
+    assert!(parse_time("past 2 hours").is_some());
+    assert!(parse_time("in december 2026").is_some());
+
+    // Bug 5: extract_rows_by_path wrapper & error objects
+    let wrapped = json!({ "results": [{ "id": 1 }, { "id": 2 }] });
+    assert_eq!(extract_rows_by_path(wrapped, None).len(), 2);
+    let custom_arr = json!({ "packets": [{ "ip": "1.2.3.4" }] });
+    assert_eq!(extract_rows_by_path(custom_arr, None).len(), 1);
+    let err_obj = json!({ "error": "not found", "code": 404 });
+    assert_eq!(extract_rows_by_path(err_obj, None).len(), 0);
+
+    // Bug 6: Case-insensitive Bearer token parsing
+    let auth = AuthRegistry::from_env_and_args(Some("sec-tok".into()), vec![]);
+    let mut headers = HeaderMap::new();
+    headers.insert("authorization", "BEARER sec-tok".parse().unwrap());
+    assert_eq!(auth.authenticate(&headers).unwrap().user_id, "admin");
+    headers.insert("authorization", "BeArEr sec-tok".parse().unwrap());
+    assert_eq!(auth.authenticate(&headers).unwrap().user_id, "admin");
+
+    // Bug 2 & 3: HttpApi entities populate known_entities() & no duplicate visited_adapters
+    let mock_api = Router::new().route(
+        "/events",
+        get(|| async {
+            Json(json!({
+                "events": [
+                    { "entity": "edge-node-alpha", "latency_ms": 12 },
+                    { "entity": "edge-node-beta", "latency_ms": 14 },
+                    { "entity": "edge-node-gamma", "latency_ms": 11 },
+                    { "entity": "edge-node-spike", "latency_ms": 999 }
+                ]
+            }))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, mock_api).await.unwrap(); });
+
+    let mut sup = Supervisor::new(None);
+    sup.register_custom_api_binding(
+        "http_test",
+        "HTTP Test",
+        "http_node",
+        agentneo::adapters::HttpApiConfig {
+            url: format!("http://{}/events", addr),
+            method: "GET".into(),
+            headers: Default::default(),
+            auth: agentneo::adapters::ApiAuthConfig::None,
+            tls_insecure_skip_verify: false,
+            response_path: None,
+            entity_param: None,
+        },
+        7,
+        agentneo::types::ArchetypeKind::BaselineEnvelope,
+        "entity",
+        "latency_ms",
+        Default::default(),
+        vec![],
+    );
+    let _ = sup.ask("s1", "Check anomalies", ReasoningMode::Anomaly, Clearance::Internal).await;
+    // Now edge-node-spike must be in known_entities even though it came from HttpApi!
+    let follow = sup.ask("s1", "Audit edge-node-spike", ReasoningMode::Audit, Clearance::Internal).await;
+    match follow {
+        AgentResponse::Ok { rows, routed_nodes, .. } => {
+            assert_eq!(rows.len(), 1);
+            assert_eq!(routed_nodes, vec!["http_node".to_string()]);
+        }
+        other => panic!("Expected Ok for HttpApi follow-up entity, got {:?}", other),
+    }
 }
